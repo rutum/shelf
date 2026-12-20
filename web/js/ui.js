@@ -19,12 +19,14 @@ export function h(tag, props, ...kids) {
 
 export function clear(el) { while (el.firstChild) el.removeChild(el.firstChild); }
 
-// Only Open Library cover images are ever loaded, whatever a shared record claims.
+// Only known cover hosts are ever loaded, whatever a shared record claims.
+// (Open Library covers redirect to archive.org; Apple book covers live on mzstatic.com.)
+const COVER_HOSTS = [/^covers\.openlibrary\.org$/, /^([a-z0-9-]+\.)*archive\.org$/, /^([a-z0-9-]+\.)*mzstatic\.com$/];
 export function safeCover(u) {
   if (!u) return null;
   try {
     const x = new URL(u);
-    return x.protocol === 'https:' && x.hostname === 'covers.openlibrary.org' ? x.href : null;
+    return x.protocol === 'https:' && COVER_HOSTS.some(r => r.test(x.hostname)) ? x.href : null;
   } catch { return null; }
 }
 
