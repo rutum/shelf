@@ -49,5 +49,5 @@ Google shows an "unverified app" notice in Testing mode. Tap Continue. The sign-
 
 The "Scan a photo" button calls a Netlify Function (`netlify/functions/identify.mjs`) that asks Google Gemini to read book covers in a photo. Set these in Netlify > Site configuration > Environment variables, then redeploy:
 
-- `GEMINI_API_KEY`: a Google AI Studio API key (aistudio.google.com/apikey; never commit it). Optional `GEMINI_MODEL` (default `gemini-2.5-flash`).
+- `GEMINI_API_KEY`: a Google AI Studio API key (aistudio.google.com/apikey; never commit it). Optional `GEMINI_MODEL` (default `gemini-2.5-pro`).
 - `ALLOWED_EMAILS`: comma separated emails allowed to use it (must be verified Firebase accounts). Empty means nobody.

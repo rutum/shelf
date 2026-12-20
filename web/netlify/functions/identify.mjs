@@ -48,13 +48,13 @@ export default async (req) => {
   if (!data || data.length > MAX_B64 || !/^[A-Za-z0-9+/=]+$/.test(data)) return json(400, { error: 'Image missing or too large.' });
 
   try {
-    const model = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+    const model = process.env.GEMINI_MODEL || 'gemini-2.5-pro';
     const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-goog-api-key': process.env.GEMINI_API_KEY },
       body: JSON.stringify({
         contents: [{ parts: [{ inline_data: { mime_type: 'image/jpeg', data } }, { text: PROMPT }] }],
-        generationConfig: { responseMimeType: 'application/json', responseSchema: SCHEMA, maxOutputTokens: 2000 },
+        generationConfig: { responseMimeType: 'application/json', responseSchema: SCHEMA, maxOutputTokens: 8192 },
       }),
     });
     if (!r.ok) { console.error('gemini error', r.status, (await r.text()).slice(0, 300)); return json(502, { error: 'Photo recognition failed. Try again.' }); }
