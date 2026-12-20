@@ -1,6 +1,6 @@
-const CACHE = 'shelf-v7';
+const CACHE = 'shelf-v8';
 const SHELL = ['./', 'index.html', 'styles.css', 'manifest.webmanifest', 'icon.svg', 'favicon.png',
-  'js/app.js', 'js/ui.js', 'js/store.js', 'js/openlibrary.js', 'js/family.js', 'js/firebase-config.js'];
+  'js/app.js', 'js/ui.js', 'js/store.js', 'js/openlibrary.js', 'js/family.js', 'js/firebase-config.js', 'js/gdrive.js', 'js/google-config.js'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL))));
 self.addEventListener('activate', e => e.waitUntil(
   caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k))))));

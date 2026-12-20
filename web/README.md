@@ -29,3 +29,12 @@ Title, author, shelf, rating, progress and cover, only with the emails you add, 
 Hosted on Netlify from this repo (base directory `web`).
 
 Repository is public; the site deploys from the web folder.
+
+## Google Drive backup (optional, one tap)
+Saves one file, `Shelf-Backup.json`, to the user's own Google Drive. The app asks only for the `drive.file` permission, so it can see no other file.
+1. console.cloud.google.com: choose the same project as Firebase (`shelf-c6480`).
+2. APIs & Services > Library > enable **Google Drive API**.
+3. APIs & Services > OAuth consent screen (Google Auth platform): User type **External**, app name Shelf, your email as support and developer contact. Add the scope `.../auth/drive.file`. While the app is in **Testing**, add each person who will use Drive backup under **Test users**.
+4. Credentials > Create credentials > **OAuth client ID** > type **Web application**. Authorized JavaScript origins: your site (for example `https://shelf-bookkeeper.netlify.app`) and `http://localhost:8080` for local use. No redirect URI is needed.
+5. Paste the client ID into `js/google-config.js` and push. Settings then shows **Back up to Google Drive** and **Restore from Google Drive**, and the Library shows a reminder when the last backup is over 7 days old.
+Google shows an "unverified app" notice in Testing mode. Tap Continue. The sign-in popup needs a tap each time, so backups are one tap, not silent.

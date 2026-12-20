@@ -2,11 +2,15 @@ import { h, clear, coverEl, stars, sheet } from './ui.js';
 import * as store from './store.js';
 import { searchBooks, lookupCover } from './openlibrary.js';
 import * as family from './family.js';
+import * as gdrive from './gdrive.js';
 
 const root = document.getElementById('app');
 const tabsEl = document.getElementById('tabs');
 const TABS = [['library', 'Library', '📚'], ['family', 'Family', '👪'], ['stats', 'Stats', '📊'], ['settings', 'Settings', '⚙️']];
 const SHORT = { 'Reading': 'Reading', 'Want to Read': 'Want to Read', 'Finished': 'Finished' };
+
+// Appends to the page; flattens arrays and skips null/false so conditional sections never print as text.
+const add = (...kids) => root.append(...kids.flat(Infinity).filter(k => k != null && k !== false));
 
 let tab = 'library', shelf = 'Reading', query = '';
 const fam = { user: null, members: [], msg: '', busy: false };
@@ -34,7 +38,7 @@ function render() {
     tabsEl.style.display = 'none';
     clear(root);
     if (fam.ready) renderLogin();
-    else root.append(h('div', { class: 'login' }, h('img', { src: 'icon-192.png', alt: '', class: 'logo' }), h('h1', null, 'Shelf'), h('div', { class: 'note', style: 'text-align:center' }, 'Loading...')));
+    else add(h('div', { class: 'login' }, h('img', { src: 'icon-192.png', alt: '', class: 'logo' }), h('h1', null, 'Shelf'), h('div', { class: 'note', style: 'text-align:center' }, 'Loading...')));
     return;
   }
   tabsEl.style.display = '';
@@ -68,11 +72,33 @@ function renderLibrary() {
         h('div', { class: 't' }, b.title), h('div', { class: 'a' }, b.author)));
     }
   };
-  root.append(h('h1', null, 'Library'),
+  add(h('h1', null, 'Library'), ...[driveBanner()].filter(Boolean),
     h('div', { class: 'pad' }, h('input', { type: 'search', placeholder: 'Search your books', value: query,
       oninput: e => { query = e.target.value; fill(); } })),
     seg, grid, h('button', { class: 'fab', 'aria-label': 'Add book', onclick: () => openAdd() }, '+'));
   fill();
+}
+
+function ago(ms) {
+  const d = Math.floor((Date.now() - ms) / 86400000);
+  return d <= 0 ? 'today' : d === 1 ? '1 day ago' : `${d} days ago`;
+}
+
+/** Reminder to back up to Google Drive when the last backup is over 7 days old (one tap to do it). */
+function driveBanner() {
+  if (!gdrive.enabled || !store.getBooks().length) return null;
+  const last = gdrive.lastBackup();
+  const snooze = Number(localStorage.getItem('shelf.driveSnooze')) || 0;
+  if ((last && Date.now() - last < 7 * 86400000) || Date.now() < snooze) return null;
+  const box = h('div', { class: 'msg' },
+    last ? `Your last Google Drive backup was ${ago(last)}. ` : 'You have not backed up to Google Drive yet. ',
+    h('button', { class: 'linkbtn', style: 'display:inline;width:auto;padding:0 6px', onclick: async () => {
+      try { await gdrive.backup(store.exportJSON()); box.remove(); } catch (e) { box.textContent = 'Backup failed: ' + e.message; }
+    } }, 'Back up now'),
+    h('button', { class: 'linkbtn', style: 'display:inline;width:auto;padding:0 6px;color:var(--muted)', onclick: () => {
+      localStorage.setItem('shelf.driveSnooze', String(Date.now() + 86400000)); box.remove();
+    } }, 'Later'));
+  return box;
 }
 
 function field(label, input) { return h('label', null, h('div', { class: 'note', style: 'margin:0 0 4px' }, label), input); }
@@ -181,7 +207,7 @@ function renderStats() {
   const months = Array.from({ length: 12 }, (_, m) => thisYear.filter(b => dateOf(b).getMonth() === m).length);
   const max = Math.max(1, ...months);
   const tile = (v, l) => h('div', { class: 'tile' }, h('b', null, v), h('span', null, l));
-  root.append(h('h1', null, 'Stats'),
+  add(h('h1', null, 'Stats'),
     h('div', { class: 'tiles' }, tile(thisYear.length, `Read in ${year}`), tile(fin.length, 'Read all time'),
       tile(fin.reduce((s, b) => s + (b.pageCount || 0), 0).toLocaleString(), 'Pages read'), tile(avg, 'Average rating')),
     h('h2', null, `Books finished per month, ${year}`),
@@ -219,7 +245,7 @@ function renderLogin() {
   const signUpBtn = h('button', { class: 'btn alt', onclick: run(family.signUp) }, 'Create account');
   buttons.push(signInBtn, signUpBtn);
   pw.addEventListener('keydown', ev => { if (ev.key === 'Enter') signInBtn.click(); });
-  root.append(h('div', { class: 'login' },
+  add(h('div', { class: 'login' },
     h('img', { src: 'icon-192.png', alt: '', class: 'logo' }), h('h1', null, 'Shelf'),
     h('div', { class: 'note', style: 'text-align:center' }, 'Sign in to keep your books in sync on every device.'),
     h('div', { class: 'form', style: 'padding:12px 0' }, email, pw, signInBtn, signUpBtn),
@@ -237,14 +263,14 @@ function renderLogin() {
 const errText = e => (e && e.code ? e.code.replace('auth/', '').replace(/-/g, ' ') : (e && e.message) || 'Something went wrong');
 
 function renderFamily() {
-  root.append(h('h1', null, 'Family'));
+  add(h('h1', null, 'Family'));
   if (!family.enabled) {
-    root.append(h('div', { class: 'msg' }, 'Family sharing is not set up yet. Your books work fully on this device. To turn on sharing, create a free Firebase project and paste its settings into js/firebase-config.js (steps are in README.md).'));
+    add(h('div', { class: 'msg' }, 'Family sharing is not set up yet. Your books work fully on this device. To turn on sharing, create a free Firebase project and paste its settings into js/firebase-config.js (steps are in README.md).'));
     return;
   }
   if (!fam.user) return renderSignIn();
   if (!fam.user.emailVerified) {
-    root.append(h('div', { class: 'msg' }, `Your books are already syncing. To share with family, check ${fam.user.email} for a verification email, tap the link, then come back and press the button below.`),
+    add(h('div', { class: 'msg' }, `Your books are already syncing. To share with family, check ${fam.user.email} for a verification email, tap the link, then come back and press the button below.`),
       h('div', { class: 'form' },
         h('button', { class: 'btn', onclick: async () => { try { fam.user = await family.refreshUser(); fam.msg = ''; } catch (e) { fam.msg = errText(e); } render(); if (fam.user && fam.user.emailVerified) loadMembers(); } }, 'I have verified my email'),
         h('button', { class: 'btn alt', onclick: async () => { try { await family.resendVerification(); fam.msg = 'Email sent.'; } catch (e) { fam.msg = errText(e); } render(); } }, 'Resend email')),
@@ -257,7 +283,7 @@ function renderFamily() {
   const chips = h('div', { class: 'chips' });
   const drawChips = () => { clear(chips); for (const e of prof.sharedWith) chips.append(h('span', { class: 'chip' }, e, ' ', h('button', { 'aria-label': 'Remove', onclick: () => { prof.sharedWith = prof.sharedWith.filter(x => x !== e); saveProf(); drawChips(); schedulePublish(); } }, '✕'))); };
   drawChips();
-  root.append(
+  add(
     h('h2', null, 'Share my list'),
     h('div', { class: 'form' }, name,
       h('label', null, h('input', { type: 'checkbox', checked: prof.sharingOn, onchange: e => { prof.sharingOn = e.target.checked; saveProf(); schedulePublish(0); } }), ' Share my reading list with the people below'),
@@ -282,7 +308,7 @@ function renderSignIn() {
     if (pw.value.length < 8) { fam.msg = 'Password must be at least 8 characters.'; return render(); }
     try { await fn(email.value.trim().toLowerCase(), pw.value); } catch (e) { fam.msg = errText(e); render(); }
   };
-  root.append(h('div', { class: 'note' }, 'Sign in to keep your books in sync on every device you use, and to share with family. You stay signed in on this device until you sign out.'),
+  add(h('div', { class: 'note' }, 'Sign in to keep your books in sync on every device you use, and to share with family. You stay signed in on this device until you sign out.'),
     h('div', { class: 'form' }, email, pw, h('button', { class: 'btn', onclick: run(family.signIn) }, 'Sign in'),
       h('button', { class: 'btn alt', onclick: run(family.signUp) }, 'Create account')),
     fam.msg ? h('div', { class: 'msg' }, fam.msg) : null);
@@ -323,13 +349,14 @@ function schedulePublish(delay = 3000) {
 /* ---------- Settings ---------- */
 
 function renderSettings() {
+  gdrive.preload();
   const msg = h('div', { class: 'msg', style: 'display:none' });
   const say = t => { msg.textContent = t; msg.style.display = ''; };
   const file = h('input', { type: 'file', accept: 'application/json,.json', style: 'display:none', onchange: async e => {
     const f = e.target.files[0]; if (!f) return;
     try { const n = store.importJSON(await f.text()); say(`Restored ${n} book${n === 1 ? '' : 's'}.`); } catch (err) { say('Restore failed: ' + err.message); }
   } });
-  root.append(h('h1', null, 'Settings'),
+  add(h('h1', null, 'Settings'),
     h('h2', null, 'Backup'),
     h('div', { class: 'form' },
       h('button', { class: 'btn', onclick: () => {
@@ -337,6 +364,16 @@ function renderSettings() {
         document.body.append(a); a.click(); a.remove(); say('Backup downloaded. Save it to iCloud Drive, Google Drive or Dropbox from the Files app.');
       } }, 'Back up library'),
       h('button', { class: 'btn alt', onclick: () => file.click() }, 'Restore from backup'), file),
+    gdrive.enabled ? [h('h2', null, 'Google Drive'), h('div', { class: 'form' },
+      h('button', { class: 'btn', onclick: async () => {
+        try { say('Backing up...'); await gdrive.backup(store.exportJSON()); say('Backed up to Google Drive just now.'); } catch (err) { say('Drive backup failed: ' + err.message); }
+      } }, 'Back up to Google Drive'),
+      h('button', { class: 'btn alt', onclick: async () => {
+        try { say('Looking for your backup...'); const t = await gdrive.restore(); if (t === null) return say('No backup found in Google Drive yet.');
+          const n = store.importJSON(t); say(`Restored ${n} book${n === 1 ? '' : 's'} from Google Drive.`); } catch (err) { say('Drive restore failed: ' + err.message); }
+      } }, 'Restore from Google Drive'),
+      h('div', { class: 'note', style: 'margin:0' }, gdrive.lastBackup() ? `Last Drive backup: ${ago(gdrive.lastBackup())}.` : 'No Drive backup yet. Shelf saves one file named Shelf-Backup.json and can see nothing else in your Drive.'))] :
+      [h('h2', null, 'Google Drive'), h('div', { class: 'note' }, 'Drive backup is not set up yet. See README.md (Google Drive backup) to turn it on.')],
     h('div', { class: 'note' }, `Your ${store.getBooks().length} books are stored only in this browser unless you turn on family sharing. Clearing Safari website data deletes them, so back up now and then.`), msg,
     family.enabled ? [h('h2', null, 'Account and sync'), fam.user ? h('div', { class: 'form' },
       h('div', { class: 'note', style: 'margin:0' }, `Signed in as ${fam.user.email}`),
