@@ -292,6 +292,21 @@ function openAdd(opts = {}) {
   });
 }
 
+let fillingCovers = false;
+/** Looks up covers one at a time for books that have none (for example after a restore). */
+async function fillMissingCovers() {
+  if (fillingCovers) return;
+  fillingCovers = true;
+  try {
+    const todo = store.getBooks().filter(b => !b.coverURL && !b.deleted).slice(0, 80);
+    for (const b of todo) {
+      const r = await lookupCover(b.title, b.author).catch(() => null);
+      if (r) store.updateBook(b.id, { coverURL: r.coverURL, pageCount: b.pageCount || r.pageCount });
+      await new Promise(res => setTimeout(res, 400));
+    }
+  } finally { fillingCovers = false; }
+}
+
 async function fetchCover(book) {
   const r = await lookupCover(book.title, book.author);
   if (r) store.updateBook(book.id, { coverURL: r.coverURL, pageCount: book.pageCount || r.pageCount });
@@ -531,7 +546,7 @@ function renderSettings() {
   const say = t => { msg.textContent = t; msg.style.display = ''; };
   const file = h('input', { type: 'file', accept: 'application/json,.json', style: 'display:none', onchange: async e => {
     const f = e.target.files[0]; if (!f) return;
-    try { const n = store.importJSON(await f.text()); say(`Restored ${n} book${n === 1 ? '' : 's'}.`); } catch (err) { say('Restore failed: ' + err.message); }
+    try { const n = store.importJSON(await f.text()); say(`Restored ${n} book${n === 1 ? '' : 's'}. Finding covers...`); fillMissingCovers(); } catch (err) { say('Restore failed: ' + err.message); }
   } });
   add(h('h1', null, 'Settings'),
     h('h2', null, 'Backup'),
@@ -547,7 +562,7 @@ function renderSettings() {
       } }, 'Back up to Google Drive'),
       h('button', { class: 'btn alt', onclick: async () => {
         try { say('Looking for your backup...'); const t = await gdrive.restore(); if (t === null) return say('No backup found in Google Drive yet.');
-          const n = store.importJSON(t); say(`Restored ${n} book${n === 1 ? '' : 's'} from Google Drive.`); } catch (err) { say('Drive restore failed: ' + err.message); }
+          const n = store.importJSON(t); say(`Restored ${n} book${n === 1 ? '' : 's'} from Google Drive.`); fillMissingCovers(); } catch (err) { say('Drive restore failed: ' + err.message); }
       } }, 'Restore from Google Drive'),
       h('div', { class: 'note', style: 'margin:0' }, gdrive.lastBackup() ? `Last Drive backup: ${ago(gdrive.lastBackup())}.` : 'No Drive backup yet. Shelf saves one file named Shelf-Backup.json and can see nothing else in your Drive.'))] :
       [h('h2', null, 'Google Drive'), h('div', { class: 'note' }, 'Drive backup is not set up yet. See README.md (Google Drive backup) to turn it on.')],
@@ -641,6 +656,7 @@ function scheduleProfilePush(delay = 800) {
 
 store.onChange(() => { if (tab === 'library') { const y = window.scrollY; render(); window.scrollTo(0, y); } else if (tab === 'stats') render(); schedulePublish(); schedulePush(); });
 render();
+setTimeout(fillMissingCovers, 3000); // covers for books added without one (restore, sync)
 if (family.enabled) {
   family.onAuth(u => {
     fam.ready = true; fam.user = u; fam.msg = '';
