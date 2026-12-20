@@ -25,3 +25,5 @@ Open the site in Safari > Share > Add to Home Screen.
 
 ## What is shared
 Title, author, shelf, rating, progress and cover, only with the emails you add, and only after they sign up and verify the same email. Notes never leave the device.
+
+Hosted on Netlify from this repo (base directory `web`).
