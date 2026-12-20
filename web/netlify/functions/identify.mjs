@@ -12,13 +12,14 @@ async function authorize(req) {
   const m = /^Bearer (.+)$/.exec(req.headers.get('authorization') || '');
   if (!m) return null;
   const allowed = (process.env.ALLOWED_EMAILS || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
-  if (!allowed.length) return null; // empty list denies everyone
+  if (!allowed.length) { console.error('deny: ALLOWED_EMAILS is empty or not set'); return null; } // empty list denies everyone
   try {
     const { payload } = await jwtVerify(m[1], JWKS, { issuer: `https://securetoken.google.com/${PROJECT}`, audience: PROJECT });
     const email = String(payload.email || '').toLowerCase();
-    if (payload.email_verified !== true || !allowed.includes(email)) return null;
+    if (payload.email_verified !== true) { console.error('deny: email not verified'); return null; }
+    if (!allowed.includes(email)) { console.error('deny: email not in ALLOWED_EMAILS:', email); return null; }
     return email;
-  } catch { return null; }
+  } catch (e) { console.error('deny: token check failed', e?.code || e?.message); return null; }
 }
 
 const SCHEMA = {
