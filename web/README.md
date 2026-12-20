@@ -47,7 +47,7 @@ Google shows an "unverified app" notice in Testing mode. Tap Continue. The sign-
 
 ## Photo recognition (optional)
 
-The "Scan a photo" button calls a Netlify Function (`netlify/functions/identify.mjs`) that asks Claude to read book covers in a photo. Set these in Netlify > Site configuration > Environment variables, then redeploy:
+The "Scan a photo" button calls a Netlify Function (`netlify/functions/identify.mjs`) that asks Google Gemini to read book covers in a photo. Set these in Netlify > Site configuration > Environment variables, then redeploy:
 
-- `ANTHROPIC_API_KEY`: your Anthropic API key (never commit it).
+- `GEMINI_API_KEY`: a Google AI Studio API key (aistudio.google.com/apikey; never commit it). Optional `GEMINI_MODEL` (default `gemini-2.5-flash`).
 - `ALLOWED_EMAILS`: comma separated emails allowed to use it (must be verified Firebase accounts). Empty means nobody.
