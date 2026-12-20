@@ -23,13 +23,14 @@ service cloud.firestore {
       match /library/{bookId} {
         allow read: if owner(uid);
         allow create, update: if owner(uid)
-          && request.resource.data.keys().hasOnly(['title', 'author', 'status', 'rating', 'notes', 'coverURL', 'pageCount', 'currentPage', 'dateAdded', 'dateFinished', 'updatedAt', 'deleted', 'tags', 'shared'])
+          && request.resource.data.keys().hasOnly(['title', 'author', 'status', 'rating', 'notes', 'coverURL', 'pageCount', 'currentPage', 'dateAdded', 'dateFinished', 'updatedAt', 'deleted', 'tags', 'shared', 'recommendedBy'])
+          && (!('recommendedBy' in request.resource.data) || (request.resource.data.recommendedBy is string && request.resource.data.recommendedBy.size() <= 100))
           && (!('tags' in request.resource.data) || (request.resource.data.tags is list && request.resource.data.tags.size() <= 20))
           && (!('shared' in request.resource.data) || request.resource.data.shared is bool)
           && request.resource.data.title is string && request.resource.data.title.size() <= 300
           && request.resource.data.author is string && request.resource.data.author.size() <= 200
           && request.resource.data.notes is string && request.resource.data.notes.size() <= 20000
-          && request.resource.data.status in ['Reading', 'Want to Read', 'Finished']
+          && request.resource.data.status in ['Reading', 'Want to Read', 'Finished', 'Wishlist']
           && request.resource.data.updatedAt is number
           && request.resource.data.deleted is bool;
         allow delete: if owner(uid);

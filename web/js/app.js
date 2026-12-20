@@ -6,7 +6,7 @@ import * as gdrive from './gdrive.js';
 
 const root = document.getElementById('app');
 const tabsEl = document.getElementById('tabs');
-const TABS = [['library', 'Library', '📚'], ['stats', 'Stats', '📊'], ['settings', 'Settings', '⚙️']];
+const TABS = [['library', 'Library', '📚'], ['wishlist', 'Wishlist', '🔖'], ['stats', 'Stats', '📊'], ['settings', 'Settings', '⚙️']];
 const SHORT = { 'Reading': 'Reading', 'Want to Read': 'Want to Read', 'Finished': 'Finished' };
 
 // Appends to the page; flattens arrays and skips null/false so conditional sections never print as text.
@@ -45,7 +45,7 @@ function render() {
   tabsEl.style.display = '';
   renderTabs();
   clear(root);
-  ({ library: renderLibrary, stats: renderStats, settings: renderSettings })[tab]();
+  ({ library: renderLibrary, wishlist: renderWishlist, stats: renderStats, settings: renderSettings })[tab]();
   window.scrollTo(0, 0);
 }
 
@@ -122,9 +122,12 @@ function starPicker(value, onpick) {
   return box;
 }
 
-function openAdd() {
-  sheet('Add Book', (body, close) => {
-    const d = { title: '', author: '', pageCount: '', coverURL: null, status: shelf, rating: 0, dateFinished: new Date().toISOString().slice(0, 10) };
+function openAdd(opts = {}) {
+  const wish = !!opts.wishlist;
+  sheet(wish ? 'Add to Wishlist' : 'Add Book', (body, close) => {
+    const recBy = h('input', { type: 'text', placeholder: 'A friend, a podcast, a shelf in a shop...' });
+    const wishNote = h('textarea', { placeholder: 'Why you want it (optional)', style: 'min-height:70px' });
+    const d = { title: '', author: '', pageCount: '', coverURL: null, status: wish ? store.WISHLIST : shelf, rating: 0, dateFinished: new Date().toISOString().slice(0, 10) };
     const results = h('div', { class: 'list', style: 'display:none' });
     const q = h('input', { type: 'search', placeholder: 'Search by title or author' });
     const title = h('input', { type: 'text', placeholder: 'Title' });
@@ -163,10 +166,14 @@ function openAdd() {
     body.append(h('div', { class: 'form' }, h('div', null, q, h('button', { class: 'btn alt', style: 'margin-top:8px', onclick: search }, 'Search')), status, results,
       field('Title', title), field('Author', author), field('Pages', pages),
       field('Tags (separate with commas)', h('div', null, tagsIn, tagList)),
-      field('Shelf', statusSelect(d.status, v => { d.status = v; drawExtra(); })), extra,
+      wish ? field('Recommended by (optional)', recBy) : null,
+      wish ? field('Note (optional)', wishNote) : null,
+      wish ? null : field('Shelf', statusSelect(d.status, v => { d.status = v; drawExtra(); })), extra,
       h('button', { class: 'btn', onclick: () => {
         if (!title.value.trim()) { title.focus(); return; }
-        const book = store.addBook({ title: title.value.trim(), author: author.value.trim(), pageCount: Number(pages.value) || 0,
+        const dup = store.findBook(title.value.trim(), author.value.trim());
+        if (dup) { alert(dup.status === store.WISHLIST ? 'That book is already on your wishlist.' : `That book is already in your library (${dup.status}).`); return; }
+        const book = store.addBook({ recommendedBy: wish ? recBy.value.trim() : '', notes: wish ? wishNote.value.trim() : '', title: title.value.trim(), author: author.value.trim(), pageCount: Number(pages.value) || 0,
           coverURL: d.coverURL, tags: store.parseTags(tagsIn.value), status: d.status, rating: d.status === 'Finished' ? d.rating : 0,
           dateFinished: d.status === 'Finished' ? d.dateFinished : null });
         if (!book.coverURL) fetchCover(book);
@@ -227,6 +234,62 @@ function openDetail(id) {
       const ta = body.querySelector('textarea'); if (ta) ta.value = b.notes;
     };
     draw();
+  });
+}
+
+/* ---------- Wishlist ---------- */
+
+let wishQuery = '';
+
+function renderWishlist() {
+  const list = h('div', { class: 'list' });
+  const fill = () => {
+    clear(list);
+    const q = wishQuery.toLowerCase();
+    const items = store.getBooks().filter(b => b.status === store.WISHLIST &&
+      (!q || b.title.toLowerCase().includes(q) || b.author.toLowerCase().includes(q) ||
+        (b.recommendedBy || '').toLowerCase().includes(q) || (b.tags || []).some(t => t.includes(q))));
+    if (!items.length) {
+      list.style.display = 'none';
+      return;
+    }
+    list.style.display = '';
+    for (const b of items) {
+      list.append(h('div', { class: 'row' },
+        h('button', { class: 'row', style: 'border:0;padding:0;flex:1;min-width:0', onclick: () => openWish(b.id) },
+          coverEl(b),
+          h('div', { class: 'grow' }, h('div', null, b.title), h('div', { class: 'note', style: 'margin:0' }, b.author),
+            b.recommendedBy ? h('div', { class: 'note', style: 'margin:2px 0 0' }, 'Recommended by ' + b.recommendedBy) : null)),
+        h('button', { class: 'btn alt', style: 'padding:6px 10px;font-size:13px;flex:none', onclick: () => store.setStatus(b.id, 'Want to Read') }, 'To library')));
+    }
+  };
+  const total = store.getBooks().filter(b => b.status === store.WISHLIST).length;
+  add(h('h1', null, 'Wishlist'),
+    h('div', { class: 'note' }, 'Save books you spot or that people recommend. Move them to your library when you decide to read them.'),
+    total ? h('div', { class: 'pad' }, h('input', { type: 'search', placeholder: 'Search wishlist', value: wishQuery,
+      oninput: e => { wishQuery = e.target.value; fill(); } })) : null,
+    total ? list : h('div', { class: 'empty' }, 'Your wishlist is empty. Tap + to add a book.'),
+    h('button', { class: 'fab', 'aria-label': 'Add to wishlist', onclick: () => openAdd({ wishlist: true }) }, '+'));
+  fill();
+}
+
+function openWish(id) {
+  sheet('Wishlist', (body, close) => {
+    const b = store.getBook(id);
+    if (!b) return close();
+    const move = (status) => { store.setStatus(id, status); close(); };
+    body.append(
+      h('div', { class: 'top' }, coverEl(b), h('div', null, h('h1', { style: 'margin:0 0 6px;font-size:20px' }, b.title),
+        h('div', { class: 'note', style: 'margin:0' }, b.author), b.pageCount ? h('div', { class: 'note', style: 'margin:6px 0 0' }, `${b.pageCount} pages`) : null)),
+      h('div', { class: 'form' },
+        field('Recommended by', h('input', { type: 'text', value: b.recommendedBy || '', onchange: e => store.updateBook(id, { recommendedBy: e.target.value.trim() }) })),
+        field('Tags', tagEditor(b)),
+        field('Note', h('textarea', { oninput: e => store.updateBook(id, { notes: e.target.value }) }, b.notes)),
+        !b.coverURL ? h('button', { class: 'btn alt', onclick: async () => { await fetchCover(b); close(); openWish(id); } }, 'Find cover') : null,
+        h('button', { class: 'btn', onclick: () => move('Want to Read') }, 'Move to Want to Read'),
+        h('button', { class: 'btn alt', onclick: () => move('Reading') }, 'Start reading now'),
+        h('button', { class: 'btn danger', onclick: () => { if (confirm('Remove from wishlist?')) { store.deleteBook(id); close(); } } }, 'Remove from wishlist')));
+    const ta = body.querySelector('textarea'); if (ta) ta.value = b.notes;
   });
 }
 
@@ -377,7 +440,7 @@ function schedulePublish(delay = 3000) {
   clearTimeout(pubTimer);
   if (!family.enabled || !prof.sharingOn || !prof.name || !fam.user || !fam.user.emailVerified) return;
   pubTimer = setTimeout(async () => {
-    try { await family.publish(prof, store.getBooks().filter(b => b.shared)); fam.msg = ''; }
+    try { await family.publish(prof, store.getBooks().filter(b => b.shared && b.status !== store.WISHLIST)); fam.msg = ''; }
     catch (e) { fam.msg = 'Could not update your shared list: ' + errText(e); if (tab === 'settings') render(); }
   }, delay);
 }
@@ -498,7 +561,7 @@ function scheduleProfilePush(delay = 800) {
 
 /* ---------- Boot ---------- */
 
-store.onChange(() => { if (tab === 'library') { const y = window.scrollY; render(); window.scrollTo(0, y); } else if (tab === 'stats') render(); schedulePublish(); schedulePush(); });
+store.onChange(() => { if (tab === 'library' || tab === 'wishlist') { const y = window.scrollY; render(); window.scrollTo(0, y); } else if (tab === 'stats') render(); schedulePublish(); schedulePush(); });
 render();
 if (family.enabled) {
   family.onAuth(u => {

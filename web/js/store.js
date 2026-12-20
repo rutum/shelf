@@ -2,7 +2,9 @@
 // author, so the same book gets the same id on every device), an updatedAt time, and a
 // "deleted" flag so deletions sync too. Newest change wins per book.
 const KEY = 'shelf.books.v1';
-export const STATUSES = ['Reading', 'Want to Read', 'Finished'];
+export const STATUSES = ['Reading', 'Want to Read', 'Finished'];   // the three Library shelves
+export const WISHLIST = 'Wishlist';                                  // saved for later, outside the shelves
+const VALID = [...STATUSES, WISHLIST];
 
 const norm = s => (s || '').toLowerCase().replace(/\s+/g, ' ').trim();
 function cyrb53(str, seed = 0) {
@@ -36,9 +38,10 @@ function clean(d, id) {
     id: id || keyFor(d.title, d.author),
     title: String(d.title || '').slice(0, 300),
     author: String(d.author || '').slice(0, 200),
-    status: STATUSES.includes(d.status) ? d.status : 'Want to Read',
+    status: VALID.includes(d.status) ? d.status : 'Want to Read',
     rating: num(d.rating, 0, 5),
     notes: String(d.notes || '').slice(0, 20000),
+    recommendedBy: String(d.recommendedBy || '').slice(0, 100),
     tags: cleanTags(d.tags),
     shared: !!d.shared,
     coverURL: typeof d.coverURL === 'string' ? d.coverURL : null,
@@ -74,6 +77,8 @@ function save() {
 }
 const touch = b => { b.updatedAt = Date.now(); dirty.add(b.id); };
 
+/** The live book with this title and author, if any (matching ignores case). */
+export const findBook = (title, author) => getBook(keyFor(title, author));
 export const getBooks = () => all.filter(b => !b.deleted);
 export const getBook = id => { const b = all.find(x => x.id === id); return b && !b.deleted ? b : undefined; };
 export const onChange = f => listeners.add(f);
@@ -124,9 +129,9 @@ export function deleteBook(id) {
 }
 
 /** [tag, count] pairs for all live books, sorted by name. */
-export function allTags() {
+export function allTags(include = b => b.status !== WISHLIST) {
   const m = new Map();
-  for (const b of getBooks()) for (const t of b.tags || []) m.set(t, (m.get(t) || 0) + 1);
+  for (const b of getBooks().filter(include)) for (const t of b.tags || []) m.set(t, (m.get(t) || 0) + 1);
   return [...m].sort((a, b) => a[0].localeCompare(b[0]));
 }
 export function setTags(id, tags) { updateBook(id, { tags: cleanTags(tags) }); }
@@ -134,7 +139,7 @@ export const parseTags = text => cleanTags(String(text || '').split(','));
 
 /** Turns family sharing on or off for every book at once. */
 export function setAllShared(flag) {
-  for (const b of getBooks()) if (b.shared !== flag) { b.shared = flag; touch(b); }
+  for (const b of getBooks()) if (b.status !== WISHLIST && b.shared !== flag) { b.shared = flag; touch(b); }
   save();
 }
 
