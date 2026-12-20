@@ -44,3 +44,10 @@ Saves one file, `Shelf-Backup.json`, to the user's own Google Drive. The app ask
 4. Credentials > Create credentials > **OAuth client ID** > type **Web application**. Authorized JavaScript origins: your site (for example `https://shelf-bookkeeper.netlify.app`) and `http://localhost:8080` for local use. No redirect URI is needed.
 5. Paste the client ID into `js/google-config.js` and push. Settings then shows **Back up to Google Drive** and **Restore from Google Drive**, and the Library shows a reminder when the last backup is over 7 days old.
 Google shows an "unverified app" notice in Testing mode. Tap Continue. The sign-in popup needs a tap each time, so backups are one tap, not silent.
+
+## Photo recognition (optional)
+
+The "Scan a photo" button calls a Netlify Function (`netlify/functions/identify.mjs`) that asks Claude to read book covers in a photo. Set these in Netlify > Site configuration > Environment variables, then redeploy:
+
+- `ANTHROPIC_API_KEY`: your Anthropic API key (never commit it).
+- `ALLOWED_EMAILS`: comma separated emails allowed to use it (must be verified Firebase accounts). Empty means nobody.
