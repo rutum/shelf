@@ -1,0 +1,37 @@
+name: Shelf
+options:
+  bundleIdPrefix: com.rmulkar
+  deploymentTarget:
+    iOS: "17.0"
+targets:
+  Shelf:
+    type: application
+    platform: iOS
+    sources: [Shelf]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.rmulkar.shelf
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_FILE: Support/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Support/Shelf.entitlements
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: UIInterfaceOrientationPortrait
+        SWIFT_VERSION: "5.9"
+        TARGETED_DEVICE_FAMILY: "1"
+  ShelfFree:
+    type: application
+    platform: iOS
+    sources: [Shelf]
+    settings:
+      base:
+        PRODUCT_NAME: Shelf
+        PRODUCT_BUNDLE_IDENTIFIER: com.rmulkar.shelf
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Shelf
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: UIInterfaceOrientationPortrait
+        SWIFT_VERSION: "5.9"
+        TARGETED_DEVICE_FAMILY: "1"
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) FREE"

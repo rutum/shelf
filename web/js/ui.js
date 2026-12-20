@@ -1,0 +1,54 @@
+// DOM helpers. Untrusted text (titles, names, errors) is only ever added as text nodes,
+// never as markup, so it cannot inject HTML or script.
+export function h(tag, props, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (v === false || v == null) continue;
+    if (k === 'class') el.className = v;
+    else if (k.startsWith('on')) el.addEventListener(k.slice(2).toLowerCase(), v);
+    else if (k === 'value') el.value = v;
+    else if (k === 'checked') el.checked = !!v;
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  for (const kid of kids.flat(Infinity)) {
+    if (kid == null || kid === false) continue;
+    el.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
+  }
+  return el;
+}
+
+export function clear(el) { while (el.firstChild) el.removeChild(el.firstChild); }
+
+// Only Open Library cover images are ever loaded, whatever a shared record claims.
+export function safeCover(u) {
+  if (!u) return null;
+  try {
+    const x = new URL(u);
+    return x.protocol === 'https:' && x.hostname === 'covers.openlibrary.org' ? x.href : null;
+  } catch { return null; }
+}
+
+export function coverEl(b) {
+  const wrap = h('div', { class: 'cover' });
+  const placeholder = () => { clear(wrap); wrap.append(h('div', { class: 'ph' }, b.title || '')); };
+  const src = safeCover(b.coverURL);
+  if (src) wrap.append(h('img', { src, alt: '', loading: 'lazy', onerror: placeholder }));
+  else placeholder();
+  return wrap;
+}
+
+export const stars = n => '★'.repeat(n) + '☆'.repeat(5 - n);
+
+export function sheet(title, build) {
+  const bg = h('div', { class: 'sheet-bg' });
+  const body = h('div');
+  const close = () => { bg.remove(); document.body.style.overflow = ''; };
+  const box = h('div', { class: 'sheet' },
+    h('header', null, h('b', null, title), h('button', { onclick: close }, 'Done')), body);
+  bg.append(box);
+  bg.addEventListener('click', e => { if (e.target === bg) close(); });
+  document.body.append(bg);
+  document.body.style.overflow = 'hidden';
+  build(body, close);
+  return close;
+}

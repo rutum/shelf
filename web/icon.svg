@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" fill="#fff4e0"/>
+  <g stroke="#1b1464" stroke-width="14" stroke-linejoin="round" stroke-linecap="round">
+    <!-- leaning book (behind) -->
+    <g transform="rotate(24 360 300)">
+      <rect x="300" y="80" width="84" height="230" rx="12" fill="#38bdf8"/>
+      <rect x="300" y="125" width="84" height="26" fill="#fff4cc"/>
+      <rect x="300" y="235" width="84" height="26" fill="#fff4cc"/>
+    </g>
+    <!-- standing books -->
+    <rect x="96" y="78" width="84" height="236" rx="12" fill="#ff3d71"/>
+    <rect x="96" y="124" width="84" height="26" fill="#fff4cc"/>
+    <rect x="96" y="240" width="84" height="26" fill="#fff4cc"/>
+    <rect x="180" y="78" width="84" height="236" rx="12" fill="#9d0090"/>
+    <rect x="180" y="124" width="84" height="26" fill="#fdd023"/>
+    <rect x="180" y="240" width="84" height="26" fill="#fdd023"/>
+    <!-- shelf -->
+    <rect x="64" y="314" width="384" height="48" rx="8" fill="#f4a95f"/>
+    <rect x="96" y="362" width="38" height="92" fill="#f4a95f"/>
+    <rect x="378" y="362" width="38" height="92" fill="#f4a95f"/>
+    <rect x="134" y="362" width="244" height="30" fill="#e58f3c"/>
+  </g>
+</svg>

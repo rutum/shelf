@@ -1,0 +1,292 @@
+import { h, clear, coverEl, stars, sheet } from './ui.js';
+import * as store from './store.js';
+import { searchBooks, lookupCover } from './openlibrary.js';
+import * as family from './family.js';
+
+const root = document.getElementById('app');
+const tabsEl = document.getElementById('tabs');
+const TABS = [['library', 'Library', '📚'], ['family', 'Family', '👪'], ['stats', 'Stats', '📊'], ['settings', 'Settings', '⚙️']];
+const SHORT = { 'Reading': 'Reading', 'Want to Read': 'Want to Read', 'Finished': 'Finished' };
+
+let tab = 'library', shelf = 'Reading', query = '';
+const fam = { user: null, members: [], msg: '', busy: false };
+const prof = (() => {
+  try { return { name: '', sharedWith: [], sharingOn: false, ...JSON.parse(localStorage.getItem('shelf.family')) }; }
+  catch { return { name: '', sharedWith: [], sharingOn: false }; }
+})();
+const saveProf = () => localStorage.setItem('shelf.family', JSON.stringify(prof));
+
+function go(t) { tab = t; render(); }
+
+function renderTabs() {
+  clear(tabsEl);
+  for (const [id, label, icon] of TABS) {
+    tabsEl.append(h('button', { class: id === tab ? 'on' : '', onclick: () => go(id) }, h('span', null, icon), label));
+  }
+}
+
+function render() {
+  renderTabs();
+  clear(root);
+  ({ library: renderLibrary, family: renderFamily, stats: renderStats, settings: renderSettings })[tab]();
+  window.scrollTo(0, 0);
+}
+
+/* ---------- Library ---------- */
+
+function renderLibrary() {
+  const grid = h('div', { class: 'grid' });
+  const seg = h('div', { class: 'seg' });
+  const fill = () => {
+    clear(seg); clear(grid);
+    const all = store.getBooks();
+    for (const s of store.STATUSES) {
+      seg.append(h('button', { class: s === shelf ? 'on' : '', onclick: () => { shelf = s; fill(); } },
+        `${SHORT[s]} (${all.filter(b => b.status === s).length})`));
+    }
+    const q = query.toLowerCase();
+    const shown = all.filter(b => b.status === shelf &&
+      (!q || b.title.toLowerCase().includes(q) || b.author.toLowerCase().includes(q)));
+    if (!shown.length) grid.append(h('div', { class: 'empty', style: 'grid-column:1/-1' }, 'No books here yet. Tap + to add one.'));
+    for (const b of shown) {
+      grid.append(h('button', { class: 'card', onclick: () => openDetail(b.id) },
+        coverEl(b),
+        b.status === 'Reading' && b.pageCount ? h('div', { class: 'bar' }, h('i', { style: `width:${Math.min(100, 100 * b.currentPage / b.pageCount)}%` })) : null,
+        b.status === 'Finished' && b.rating ? h('div', { class: 'star' }, '★'.repeat(b.rating)) : null,
+        h('div', { class: 't' }, b.title), h('div', { class: 'a' }, b.author)));
+    }
+  };
+  root.append(h('h1', null, 'Library'),
+    h('div', { class: 'pad' }, h('input', { type: 'search', placeholder: 'Search your books', value: query,
+      oninput: e => { query = e.target.value; fill(); } })),
+    seg, grid, h('button', { class: 'fab', 'aria-label': 'Add book', onclick: () => openAdd() }, '+'));
+  fill();
+}
+
+function field(label, input) { return h('label', null, h('div', { class: 'note', style: 'margin:0 0 4px' }, label), input); }
+function statusSelect(value, onchange) {
+  return h('select', { onchange: e => onchange(e.target.value) },
+    store.STATUSES.map(s => h('option', { value: s, selected: s === value }, s)));
+}
+function starPicker(value, onpick) {
+  const box = h('div', { class: 'stars' });
+  const draw = v => { clear(box); for (let i = 1; i <= 5; i++) box.append(h('button', { type: 'button', 'aria-label': `${i} stars`, onclick: () => { v = v === i ? 0 : i; onpick(v); draw(v); } }, i <= v ? '★' : '☆')); };
+  draw(value);
+  return box;
+}
+
+function openAdd() {
+  sheet('Add Book', (body, close) => {
+    const d = { title: '', author: '', pageCount: '', coverURL: null, status: shelf, rating: 0, dateFinished: new Date().toISOString().slice(0, 10) };
+    const results = h('div', { class: 'list', style: 'display:none' });
+    const q = h('input', { type: 'search', placeholder: 'Search by title or author' });
+    const title = h('input', { type: 'text', placeholder: 'Title' });
+    const author = h('input', { type: 'text', placeholder: 'Author' });
+    const pages = h('input', { type: 'number', min: '0', placeholder: 'Pages' });
+    const extra = h('div', { class: 'form', style: 'padding:0' });
+    const drawExtra = () => {
+      clear(extra);
+      if (d.status === 'Finished') extra.append(
+        field('Finished on', h('input', { type: 'date', value: d.dateFinished, onchange: e => { d.dateFinished = e.target.value; } })),
+        field('Rating', starPicker(d.rating, v => { d.rating = v; })));
+    };
+    const search = async () => {
+      const found = await searchBooks(q.value);
+      clear(results);
+      results.style.display = found.length ? '' : 'none';
+      for (const r of found) results.append(h('button', { class: 'row', onclick: () => {
+        Object.assign(d, { coverURL: r.coverURL, pageCount: r.pageCount });
+        title.value = r.title; author.value = r.author; pages.value = r.pageCount || '';
+        clear(results); results.style.display = 'none';
+      } }, coverEl({ title: r.title, coverURL: r.coverURL }),
+        h('div', { class: 'grow' }, h('div', null, r.title), h('div', { class: 'note', style: 'margin:0' }, r.author))));
+    };
+    q.addEventListener('keydown', e => { if (e.key === 'Enter') search(); });
+    drawExtra();
+    body.append(h('div', { class: 'form' }, h('div', null, q, h('button', { class: 'btn alt', style: 'margin-top:8px', onclick: search }, 'Search')), results,
+      field('Title', title), field('Author', author), field('Pages', pages),
+      field('Shelf', statusSelect(d.status, v => { d.status = v; drawExtra(); })), extra,
+      h('button', { class: 'btn', onclick: () => {
+        if (!title.value.trim()) { title.focus(); return; }
+        const book = store.addBook({ title: title.value.trim(), author: author.value.trim(), pageCount: Number(pages.value) || 0,
+          coverURL: d.coverURL, status: d.status, rating: d.status === 'Finished' ? d.rating : 0,
+          dateFinished: d.status === 'Finished' ? d.dateFinished : null });
+        if (!book.coverURL) fetchCover(book);
+        close();
+      } }, 'Save')));
+  });
+}
+
+async function fetchCover(book) {
+  const r = await lookupCover(book.title, book.author);
+  if (r) store.updateBook(book.id, { coverURL: r.coverURL, pageCount: book.pageCount || r.pageCount });
+}
+
+function openDetail(id) {
+  sheet('Book', (body, close) => {
+    const draw = () => {
+      const b = store.getBook(id);
+      if (!b) return close();
+      clear(body);
+      const page = h('div', { class: 'note', style: 'margin:0' }, `Page ${b.currentPage} of ${b.pageCount}`);
+      body.append(
+        h('div', { class: 'top' }, coverEl(b), h('div', null, h('h1', { style: 'margin:0 0 6px;font-size:20px' }, b.title),
+          h('div', { class: 'note', style: 'margin:0' }, b.author), b.pageCount ? h('div', { class: 'note', style: 'margin:6px 0 0' }, `${b.pageCount} pages`) : null)),
+        h('div', { class: 'form' },
+          field('Shelf', statusSelect(b.status, v => { store.setStatus(id, v); draw(); })),
+          b.status === 'Finished' ? field('Finished on', h('input', { type: 'date', value: b.dateFinished || '', onchange: e => store.updateBook(id, { dateFinished: e.target.value || null }) })) : null,
+          b.status === 'Reading' && b.pageCount ? field('Progress', h('div', null,
+            h('input', { type: 'range', min: '0', max: String(b.pageCount), value: b.currentPage, style: 'width:100%',
+              oninput: e => { page.textContent = `Page ${e.target.value} of ${b.pageCount}`; },
+              onchange: e => store.updateBook(id, { currentPage: Number(e.target.value) }) }), page)) : null,
+          b.status === 'Finished' ? field('Rating', starPicker(b.rating, v => store.updateBook(id, { rating: v }))) : null,
+          field('Notes (private, never shared)', h('textarea', { oninput: e => store.updateBook(id, { notes: e.target.value }) }, b.notes)),
+          !b.coverURL ? h('button', { class: 'btn alt', onclick: async () => { await fetchCover(b); draw(); } }, 'Find cover') : null,
+          h('button', { class: 'btn danger', onclick: () => { if (confirm('Delete this book?')) { store.deleteBook(id); close(); } } }, 'Delete book')));
+      const ta = body.querySelector('textarea'); if (ta) ta.value = b.notes;
+    };
+    draw();
+  });
+}
+
+/* ---------- Stats ---------- */
+
+function renderStats() {
+  const year = new Date().getFullYear();
+  const fin = store.getBooks().filter(b => b.status === 'Finished');
+  const dateOf = b => new Date(b.dateFinished || b.dateAdded);
+  const thisYear = fin.filter(b => dateOf(b).getFullYear() === year);
+  const rated = fin.filter(b => b.rating > 0);
+  const avg = rated.length ? (rated.reduce((s, b) => s + b.rating, 0) / rated.length).toFixed(1) : '-';
+  const months = Array.from({ length: 12 }, (_, m) => thisYear.filter(b => dateOf(b).getMonth() === m).length);
+  const max = Math.max(1, ...months);
+  const tile = (v, l) => h('div', { class: 'tile' }, h('b', null, v), h('span', null, l));
+  root.append(h('h1', null, 'Stats'),
+    h('div', { class: 'tiles' }, tile(thisYear.length, `Read in ${year}`), tile(fin.length, 'Read all time'),
+      tile(fin.reduce((s, b) => s + (b.pageCount || 0), 0).toLocaleString(), 'Pages read'), tile(avg, 'Average rating')),
+    h('h2', null, `Books finished per month, ${year}`),
+    h('div', { class: 'chart' }, months.map((n, m) => h('div', null, n || '', h('i', { style: `height:${(100 * n) / max}%` }),
+      new Date(year, m).toLocaleString(undefined, { month: 'narrow' })))));
+}
+
+/* ---------- Family ---------- */
+
+const errText = e => (e && e.code ? e.code.replace('auth/', '').replace(/-/g, ' ') : (e && e.message) || 'Something went wrong');
+
+function renderFamily() {
+  root.append(h('h1', null, 'Family'));
+  if (!family.enabled) {
+    root.append(h('div', { class: 'msg' }, 'Family sharing is not set up yet. Your books work fully on this device. To turn on sharing, create a free Firebase project and paste its settings into js/firebase-config.js (steps are in README.md).'));
+    return;
+  }
+  if (!fam.user) return renderSignIn();
+  if (!fam.user.emailVerified) {
+    root.append(h('div', { class: 'msg' }, `Check ${fam.user.email} for a verification email, tap the link, then come back and press the button below.`),
+      h('div', { class: 'form' },
+        h('button', { class: 'btn', onclick: async () => { try { fam.user = await family.refreshUser(); fam.msg = ''; } catch (e) { fam.msg = errText(e); } render(); if (fam.user && fam.user.emailVerified) loadMembers(); } }, 'I have verified my email'),
+        h('button', { class: 'btn alt', onclick: async () => { try { await family.resendVerification(); fam.msg = 'Email sent.'; } catch (e) { fam.msg = errText(e); } render(); } }, 'Resend email')),
+      fam.msg ? h('div', { class: 'msg' }, fam.msg) : null);
+    return;
+  }
+  const name = h('input', { type: 'text', placeholder: 'Your name (shown to family)', value: prof.name,
+    onchange: e => { prof.name = e.target.value.trim(); saveProf(); schedulePublish(); } });
+  const email = h('input', { type: 'email', placeholder: "Family member's email" });
+  const chips = h('div', { class: 'chips' });
+  const drawChips = () => { clear(chips); for (const e of prof.sharedWith) chips.append(h('span', { class: 'chip' }, e, ' ', h('button', { 'aria-label': 'Remove', onclick: () => { prof.sharedWith = prof.sharedWith.filter(x => x !== e); saveProf(); drawChips(); schedulePublish(); } }, '✕'))); };
+  drawChips();
+  root.append(
+    h('h2', null, 'Share my list'),
+    h('div', { class: 'form' }, name,
+      h('label', null, h('input', { type: 'checkbox', checked: prof.sharingOn, onchange: e => { prof.sharingOn = e.target.checked; saveProf(); schedulePublish(0); } }), ' Share my reading list with the people below'),
+      h('div', { style: 'display:flex;gap:8px' }, email, h('button', { class: 'btn', onclick: () => {
+        const v = email.value.trim().toLowerCase();
+        if (/^\S+@\S+\.\S+$/.test(v) && !prof.sharedWith.includes(v) && prof.sharedWith.length < 10) { prof.sharedWith.push(v); saveProf(); email.value = ''; drawChips(); schedulePublish(); }
+      } }, 'Add'))), chips,
+    h('div', { class: 'note' }, 'They see titles, authors, shelves, ratings and progress. Notes stay on this device. They must sign up with the same email address.'),
+    fam.msg ? h('div', { class: 'msg' }, fam.msg) : null,
+    h('h2', null, 'Family reading lists'),
+    fam.members.length ? h('div', { class: 'list' }, fam.members.map(m => h('button', { class: 'row', onclick: () => openMember(m) },
+      h('div', { class: 'grow' }, h('div', null, m.name), h('div', { class: 'note', style: 'margin:0' }, `${m.books.length} books`))))) :
+      h('div', { class: 'note' }, fam.busy ? 'Loading...' : 'No one has shared a list with you yet.'),
+    h('div', { class: 'form' }, h('button', { class: 'btn alt', onclick: loadMembers }, 'Refresh')));
+}
+
+function renderSignIn() {
+  const email = h('input', { type: 'email', placeholder: 'Email', autocomplete: 'email' });
+  const pw = h('input', { type: 'password', placeholder: 'Password (8+ characters)', autocomplete: 'current-password' });
+  const run = fn => async () => {
+    fam.msg = '';
+    if (pw.value.length < 8) { fam.msg = 'Password must be at least 8 characters.'; return render(); }
+    try { await fn(email.value.trim().toLowerCase(), pw.value); } catch (e) { fam.msg = errText(e); render(); }
+  };
+  root.append(h('div', { class: 'note' }, 'Sign in to share your list and see your family. Your library stays on this device either way.'),
+    h('div', { class: 'form' }, email, pw, h('button', { class: 'btn', onclick: run(family.signIn) }, 'Sign in'),
+      h('button', { class: 'btn alt', onclick: run(family.signUp) }, 'Create account')),
+    fam.msg ? h('div', { class: 'msg' }, fam.msg) : null);
+}
+
+function openMember(m) {
+  sheet(m.name, body => {
+    for (const s of store.STATUSES) {
+      const items = m.books.filter(b => b.status === s);
+      if (!items.length) continue;
+      body.append(h('h2', null, `${s} (${items.length})`), h('div', { class: 'list' }, items.map(b => h('div', { class: 'row' }, coverEl(b),
+        h('div', { class: 'grow' }, h('div', null, b.title), h('div', { class: 'note', style: 'margin:0' }, b.author),
+          s === 'Reading' && b.pageCount ? h('div', { class: 'bar' }, h('i', { style: `width:${Math.min(100, 100 * b.currentPage / b.pageCount)}%` })) : null,
+          s === 'Finished' && b.rating ? h('div', { class: 'star' }, stars(Math.min(5, b.rating))) : null)))));
+    }
+    if (!m.books.length) body.append(h('div', { class: 'empty' }, 'No books shared yet.'));
+  });
+}
+
+async function loadMembers() {
+  if (!fam.user || !fam.user.emailVerified) return;
+  fam.busy = true; if (tab === 'family') render();
+  try { fam.members = await family.loadFamily(fam.user.email.toLowerCase()); fam.msg = ''; }
+  catch (e) { fam.msg = 'Could not load family lists: ' + errText(e); }
+  fam.busy = false; if (tab === 'family') render();
+}
+
+let pubTimer;
+function schedulePublish(delay = 3000) {
+  clearTimeout(pubTimer);
+  if (!family.enabled || !prof.sharingOn || !prof.name || !fam.user || !fam.user.emailVerified) return;
+  pubTimer = setTimeout(async () => {
+    try { await family.publish(prof, store.getBooks()); fam.msg = ''; }
+    catch (e) { fam.msg = 'Could not update your shared list: ' + errText(e); if (tab === 'family') render(); }
+  }, delay);
+}
+
+/* ---------- Settings ---------- */
+
+function renderSettings() {
+  const msg = h('div', { class: 'msg', style: 'display:none' });
+  const say = t => { msg.textContent = t; msg.style.display = ''; };
+  const file = h('input', { type: 'file', accept: 'application/json,.json', style: 'display:none', onchange: async e => {
+    const f = e.target.files[0]; if (!f) return;
+    try { const n = store.importJSON(await f.text()); say(`Restored ${n} book${n === 1 ? '' : 's'}.`); } catch (err) { say('Restore failed: ' + err.message); }
+  } });
+  root.append(h('h1', null, 'Settings'),
+    h('h2', null, 'Backup'),
+    h('div', { class: 'form' },
+      h('button', { class: 'btn', onclick: () => {
+        const a = h('a', { href: URL.createObjectURL(new Blob([store.exportJSON()], { type: 'application/json' })), download: `Shelf-Backup-${new Date().toISOString().slice(0, 10)}.json` });
+        document.body.append(a); a.click(); a.remove(); say('Backup downloaded. Save it to iCloud Drive, Google Drive or Dropbox from the Files app.');
+      } }, 'Back up library'),
+      h('button', { class: 'btn alt', onclick: () => file.click() }, 'Restore from backup'), file),
+    h('div', { class: 'note' }, `Your ${store.getBooks().length} books are stored only in this browser unless you turn on family sharing. Clearing Safari website data deletes them, so back up now and then.`), msg,
+    family.enabled && fam.user ? [h('h2', null, 'Account'), h('div', { class: 'form' },
+      h('div', { class: 'note', style: 'margin:0' }, `Signed in as ${fam.user.email}`),
+      h('button', { class: 'btn alt', onclick: () => family.signOutUser() }, 'Sign out'))] : null,
+    h('h2', null, 'Install on iPhone'),
+    h('div', { class: 'note' }, 'Open this page in Safari, tap the Share button, then Add to Home Screen. Shelf then opens full screen like an app.'));
+}
+
+/* ---------- Boot ---------- */
+
+store.onChange(() => { if (tab === 'library') { const y = window.scrollY; render(); window.scrollTo(0, y); } else if (tab === 'stats') render(); schedulePublish(); });
+render();
+if (family.enabled) {
+  family.onAuth(u => { fam.user = u; fam.msg = ''; if (u && u.emailVerified) { loadMembers(); schedulePublish(1000); } else if (tab === 'family' || tab === 'settings') render(); });
+}
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
