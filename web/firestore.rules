@@ -14,12 +14,26 @@ service cloud.firestore {
       allow read: if owner(uid);
       allow read: if verifiedEmail() && request.auth.token.email in resource.data.sharedWith;
       allow create, update: if owner(uid)
-        && request.resource.data.keys().hasOnly(['name', 'sharedWith', 'updatedAt'])
+        && request.resource.data.keys().hasOnly(['name', 'sharedWith', 'sharingOn', 'profileUpdatedAt', 'updatedAt'])
         && request.resource.data.name is string && request.resource.data.name.size() <= 60
         && request.resource.data.sharedWith is list && request.resource.data.sharedWith.size() <= 10;
       allow delete: if owner(uid);
 
-      // Shared copy of the library. Notes are never stored here.
+      // The user's own full library (includes notes). Only the owner can ever read or write it.
+      match /library/{bookId} {
+        allow read: if owner(uid);
+        allow create, update: if owner(uid)
+          && request.resource.data.keys().hasOnly(['title', 'author', 'status', 'rating', 'notes', 'coverURL', 'pageCount', 'currentPage', 'dateAdded', 'dateFinished', 'updatedAt', 'deleted'])
+          && request.resource.data.title is string && request.resource.data.title.size() <= 300
+          && request.resource.data.author is string && request.resource.data.author.size() <= 200
+          && request.resource.data.notes is string && request.resource.data.notes.size() <= 20000
+          && request.resource.data.status in ['Reading', 'Want to Read', 'Finished']
+          && request.resource.data.updatedAt is number
+          && request.resource.data.deleted is bool;
+        allow delete: if owner(uid);
+      }
+
+      // Shared copy of the library for family. Notes are never stored here.
       match /books/{bookId} {
         allow read: if owner(uid);
         allow read: if sharedWithMe(uid);

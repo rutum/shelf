@@ -12,7 +12,9 @@ async function sdk() {
     import(V + 'firebase-app.js'), import(V + 'firebase-auth.js'), import(V + 'firebase-firestore.js'),
   ]);
   const app = appM.initializeApp(firebaseConfig);
-  fb = { authM, fsM, auth: authM.getAuth(app), db: fsM.getFirestore(app) };
+  const auth = authM.getAuth(app);
+  await authM.setPersistence(auth, authM.browserLocalPersistence);   // stay signed in on this device
+  fb = { authM, fsM, auth, db: fsM.getFirestore(app) };
   return fb;
 }
 
@@ -43,6 +45,11 @@ export async function refreshUser() {
   return auth.currentUser;
 }
 
+const profileDoc = p => ({
+  name: String(p.name || '').slice(0, 60), sharedWith: p.sharedWith || [], sharingOn: !!p.sharingOn,
+  profileUpdatedAt: p.updatedAt || 0, updatedAt: Date.now(),
+});
+
 const shareable = b => ({
   title: String(b.title).slice(0, 300), author: String(b.author || '').slice(0, 200), status: b.status,
   rating: b.rating || 0, pageCount: b.pageCount || 0, currentPage: b.currentPage || 0,
@@ -53,9 +60,7 @@ const shareable = b => ({
 export async function publish(profile, books) {
   const { fsM, auth, db } = await sdk();
   const uid = auth.currentUser.uid;
-  await fsM.setDoc(fsM.doc(db, 'users', uid), {
-    name: profile.name.slice(0, 60), sharedWith: profile.sharedWith, updatedAt: Date.now(),
-  });
+  await fsM.setDoc(fsM.doc(db, 'users', uid), profileDoc(profile), { merge: true });
   const col = fsM.collection(db, 'users', uid, 'books');
   const existing = await fsM.getDocs(col);
   const keep = new Set(books.map(b => b.id));
@@ -79,4 +84,39 @@ export async function loadFamily(email) {
     const snap = await fsM.getDocs(fsM.collection(db, 'users', p.id, 'books'));
     return { uid: p.id, name: String(p.data().name || 'Family member'), books: snap.docs.map(d => ({ id: d.id, ...d.data() })) };
   }));
+}
+
+/* ---------- Sync of the user's own library (private, includes notes) ---------- */
+
+let unsubs = [];
+export function stopSync() { unsubs.forEach(f => f()); unsubs = []; }
+
+/** Live-listens to this user's library and profile. Handlers: onBooks(docs), onProfile(data|null), onError(e). */
+export async function startSync(uid, h) {
+  const { fsM, db } = await sdk();
+  stopSync();
+  unsubs.push(fsM.onSnapshot(fsM.collection(db, 'users', uid, 'library'),
+    snap => h.onBooks(snap.docs.map(d => ({ id: d.id, ...d.data() }))), h.onError));
+  unsubs.push(fsM.onSnapshot(fsM.doc(db, 'users', uid),
+    snap => h.onProfile(snap.exists() ? snap.data() : null), h.onError));
+}
+
+const libraryDoc = b => ({
+  title: b.title, author: b.author, status: b.status, rating: b.rating, notes: b.notes,
+  coverURL: b.coverURL || null, pageCount: b.pageCount, currentPage: b.currentPage,
+  dateAdded: b.dateAdded, dateFinished: b.dateFinished || null, updatedAt: b.updatedAt, deleted: !!b.deleted,
+});
+
+export async function pushBooks(uid, books) {
+  const { fsM, db } = await sdk();
+  for (let i = 0; i < books.length; i += 400) {
+    const batch = fsM.writeBatch(db);
+    for (const b of books.slice(i, i + 400)) batch.set(fsM.doc(db, 'users', uid, 'library', b.id), libraryDoc(b));
+    await batch.commit();
+  }
+}
+
+export async function saveProfile(uid, profile) {
+  const { fsM, db } = await sdk();
+  await fsM.setDoc(fsM.doc(db, 'users', uid), profileDoc(profile), { merge: true });
 }

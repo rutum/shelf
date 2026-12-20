@@ -11,10 +11,11 @@ const SHORT = { 'Reading': 'Reading', 'Want to Read': 'Want to Read', 'Finished'
 let tab = 'library', shelf = 'Reading', query = '';
 const fam = { user: null, members: [], msg: '', busy: false };
 const prof = (() => {
-  try { return { name: '', sharedWith: [], sharingOn: false, ...JSON.parse(localStorage.getItem('shelf.family')) }; }
-  catch { return { name: '', sharedWith: [], sharingOn: false }; }
+  try { return { name: '', sharedWith: [], sharingOn: false, updatedAt: 0, ...JSON.parse(localStorage.getItem('shelf.family')) }; }
+  catch { return { name: '', sharedWith: [], sharingOn: false, updatedAt: 0 }; }
 })();
-const saveProf = () => localStorage.setItem('shelf.family', JSON.stringify(prof));
+const storeProf = () => localStorage.setItem('shelf.family', JSON.stringify(prof));
+const saveProf = () => { prof.updatedAt = Date.now(); storeProf(); scheduleProfilePush(); };
 
 function go(t) { tab = t; render(); }
 
@@ -189,7 +190,7 @@ function renderFamily() {
   }
   if (!fam.user) return renderSignIn();
   if (!fam.user.emailVerified) {
-    root.append(h('div', { class: 'msg' }, `Check ${fam.user.email} for a verification email, tap the link, then come back and press the button below.`),
+    root.append(h('div', { class: 'msg' }, `Your books are already syncing. To share with family, check ${fam.user.email} for a verification email, tap the link, then come back and press the button below.`),
       h('div', { class: 'form' },
         h('button', { class: 'btn', onclick: async () => { try { fam.user = await family.refreshUser(); fam.msg = ''; } catch (e) { fam.msg = errText(e); } render(); if (fam.user && fam.user.emailVerified) loadMembers(); } }, 'I have verified my email'),
         h('button', { class: 'btn alt', onclick: async () => { try { await family.resendVerification(); fam.msg = 'Email sent.'; } catch (e) { fam.msg = errText(e); } render(); } }, 'Resend email')),
@@ -227,7 +228,7 @@ function renderSignIn() {
     if (pw.value.length < 8) { fam.msg = 'Password must be at least 8 characters.'; return render(); }
     try { await fn(email.value.trim().toLowerCase(), pw.value); } catch (e) { fam.msg = errText(e); render(); }
   };
-  root.append(h('div', { class: 'note' }, 'Sign in to share your list and see your family. Your library stays on this device either way.'),
+  root.append(h('div', { class: 'note' }, 'Sign in to keep your books in sync on every device you use, and to share with family. You stay signed in on this device until you sign out.'),
     h('div', { class: 'form' }, email, pw, h('button', { class: 'btn', onclick: run(family.signIn) }, 'Sign in'),
       h('button', { class: 'btn alt', onclick: run(family.signUp) }, 'Create account')),
     fam.msg ? h('div', { class: 'msg' }, fam.msg) : null);
@@ -283,18 +284,95 @@ function renderSettings() {
       } }, 'Back up library'),
       h('button', { class: 'btn alt', onclick: () => file.click() }, 'Restore from backup'), file),
     h('div', { class: 'note' }, `Your ${store.getBooks().length} books are stored only in this browser unless you turn on family sharing. Clearing Safari website data deletes them, so back up now and then.`), msg,
-    family.enabled && fam.user ? [h('h2', null, 'Account'), h('div', { class: 'form' },
+    family.enabled ? [h('h2', null, 'Account and sync'), fam.user ? h('div', { class: 'form' },
       h('div', { class: 'note', style: 'margin:0' }, `Signed in as ${fam.user.email}`),
-      h('button', { class: 'btn alt', onclick: () => family.signOutUser() }, 'Sign out'))] : null,
+      h('div', { class: 'note', style: 'margin:0' }, sync.text || 'Sync starting...'),
+      h('button', { class: 'btn alt', onclick: () => { store.markAllDirty(); pushNow(); } }, 'Sync now'),
+      h('button', { class: 'btn alt', onclick: () => family.signOutUser() }, 'Sign out')) :
+      h('div', { class: 'form' }, h('div', { class: 'note', style: 'margin:0' }, 'Not signed in. Your books are saved on this device only.'),
+        h('button', { class: 'btn', onclick: () => go('family') }, 'Sign in to sync'))] : null,
     h('h2', null, 'Install on iPhone'),
     h('div', { class: 'note' }, 'Open this page in Safari, tap the Share button, then Add to Home Screen. Shelf then opens full screen like an app.'));
 }
 
+/* ---------- Sync (own library across devices) ---------- */
+
+const sync = { text: '', uid: null, first: true, timer: null, profTimer: null };
+const clock = () => new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+function setSync(t) { sync.text = t; if (tab === 'settings') render(); }
+
+async function beginSync(u) {
+  const last = localStorage.getItem('shelf.syncUid');
+  if (last && last !== u.uid && store.getBooks().length &&
+      !confirm('This device has books from a different account. OK adds them to this account. Cancel removes them from this device.')) {
+    store.clearAll();
+  }
+  localStorage.setItem('shelf.syncUid', u.uid);
+  sync.uid = u.uid; sync.first = true;
+  setSync('Syncing...');
+  try {
+    await family.startSync(u.uid, {
+      onBooks: docs => {
+        store.applyRemote(docs);
+        if (sync.first) { sync.first = false; store.markNewerAsDirty(docs); }
+        pushNow();
+        if (!sync.pushing) setSync('Synced at ' + clock());
+      },
+      onProfile: applyProfile,
+      onError: e => setSync('Sync problem: ' + errText(e)),
+    });
+  } catch (e) { setSync('Sync problem: ' + errText(e)); }
+}
+
+function endSync() { family.stopSync(); sync.uid = null; clearTimeout(sync.timer); setSync(''); }
+
+function schedulePush(delay = 1500) {
+  clearTimeout(sync.timer);
+  if (sync.uid) sync.timer = setTimeout(pushNow, delay);
+}
+
+async function pushNow() {
+  if (!sync.uid || sync.pushing) return;
+  const batch = store.takeDirty();
+  if (!batch.length) return;
+  sync.pushing = true;
+  try { await family.pushBooks(sync.uid, batch); setSync('Synced at ' + clock()); }
+  catch (e) { store.requeue(batch); setSync('Sync problem: ' + errText(e)); }
+  sync.pushing = false;
+}
+
+function applyProfile(d) {
+  if (!d || (d.profileUpdatedAt || 0) < (prof.updatedAt || 0)) {          // this device is newer: send it up
+    if (prof.updatedAt) scheduleProfilePush(0);
+    return;
+  }
+  if ((d.profileUpdatedAt || 0) > (prof.updatedAt || 0)) {                 // cloud is newer: take it
+    prof.name = d.name || '';
+    prof.sharedWith = Array.isArray(d.sharedWith) ? d.sharedWith : [];
+    prof.sharingOn = !!d.sharingOn;
+    prof.updatedAt = d.profileUpdatedAt;
+    storeProf();
+    if (tab === 'family') render();
+    schedulePublish();
+  }
+}
+
+function scheduleProfilePush(delay = 800) {
+  clearTimeout(sync.profTimer);
+  if (!sync.uid) return;
+  sync.profTimer = setTimeout(() => family.saveProfile(sync.uid, prof).catch(e => setSync('Sync problem: ' + errText(e))), delay);
+}
+
 /* ---------- Boot ---------- */
 
-store.onChange(() => { if (tab === 'library') { const y = window.scrollY; render(); window.scrollTo(0, y); } else if (tab === 'stats') render(); schedulePublish(); });
+store.onChange(() => { if (tab === 'library') { const y = window.scrollY; render(); window.scrollTo(0, y); } else if (tab === 'stats') render(); schedulePublish(); schedulePush(); });
 render();
 if (family.enabled) {
-  family.onAuth(u => { fam.user = u; fam.msg = ''; if (u && u.emailVerified) { loadMembers(); schedulePublish(1000); } else if (tab === 'family' || tab === 'settings') render(); });
+  family.onAuth(u => {
+    fam.user = u; fam.msg = '';
+    if (u) beginSync(u); else endSync();
+    if (u && u.emailVerified) { loadMembers(); schedulePublish(1000); }
+    if (tab === 'family' || tab === 'settings') render();
+  });
 }
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
