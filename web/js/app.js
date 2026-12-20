@@ -346,6 +346,14 @@ function tagEditor(b) {
   return h('div', null, chips, input, list);
 }
 
+/** Opens WhatsApp with a ready message. The person picks who gets it inside WhatsApp. Notes are never included. */
+function shareOnWhatsApp(b) {
+  const rated = b.status === 'Finished' && b.rating > 0 ? ` I rated it ${b.rating}/5.` : '';
+  const link = 'https://www.amazon.com/s?k=' + encodeURIComponent(`${b.title} ${b.author}`.trim());
+  const text = `📚 I recommend "${b.title}"${b.author ? ' by ' + b.author : ''}.${rated}\n${link}`;
+  window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank', 'noopener');
+}
+
 function openDetail(id) {
   sheet('Book', (body, close) => {
     const draw = () => {
@@ -368,6 +376,7 @@ function openDetail(id) {
           family.enabled && fam.user ? h('div', null, h('label', null, h('input', { type: 'checkbox', checked: !!b.shared, onchange: e => { store.updateBook(id, { shared: e.target.checked }); draw(); } }), ' Share this book with family'),
             b.shared && (!prof.sharingOn || !prof.sharedWith.length) ? h('div', { class: 'note', style: 'margin:4px 0 0' }, 'No one can see it yet. In Settings, under Family sharing, turn on sharing and add family emails.') : null) : null,
           field('Notes (private, never shared)', h('textarea', { oninput: e => store.updateBook(id, { notes: e.target.value }) }, b.notes)),
+          h('button', { class: 'btn', onclick: () => shareOnWhatsApp(b) }, 'Share on WhatsApp'),
           !b.coverURL ? h('button', { class: 'btn alt', onclick: async () => { await fetchCover(b); draw(); } }, 'Find cover') : null,
           coverLinkField(b.coverURL, v => { store.updateBook(id, { coverURL: v }); }),
           h('button', { class: 'btn danger', onclick: () => { if (confirm('Delete this book?')) { store.deleteBook(id); close(); } } }, 'Delete book')));
@@ -393,6 +402,7 @@ function openWish(id) {
         field('Note', h('textarea', { oninput: e => store.updateBook(id, { notes: e.target.value }) }, b.notes)),
         !b.coverURL ? h('button', { class: 'btn alt', onclick: async () => { await fetchCover(b); close(); openWish(id); } }, 'Find cover') : null,
         coverLinkField(b.coverURL, v => { store.updateBook(id, { coverURL: v }); }),
+        h('button', { class: 'btn alt', onclick: () => shareOnWhatsApp(b) }, 'Share on WhatsApp'),
         h('button', { class: 'btn', onclick: () => move('Want to Read') }, 'Move to Want to Read'),
         h('button', { class: 'btn alt', onclick: () => move('Reading') }, 'Start reading now'),
         h('button', { class: 'btn danger', onclick: () => { if (confirm('Remove from wishlist?')) { store.deleteBook(id); close(); } } }, 'Remove from wishlist')));
