@@ -90,8 +90,16 @@ function openAdd() {
         field('Finished on', h('input', { type: 'date', value: d.dateFinished, onchange: e => { d.dateFinished = e.target.value; } })),
         field('Rating', starPicker(d.rating, v => { d.rating = v; })));
     };
+    const status = h('div', { class: 'note' });
     const search = async () => {
-      const found = await searchBooks(q.value);
+      status.textContent = 'Searching...';
+      let found = [];
+      try {
+        found = await searchBooks(q.value);
+        status.textContent = found.length ? '' : 'No matches. Try fewer words, or type the details below.';
+      } catch (e) {
+        status.textContent = 'Search could not connect. Check your internet connection (or a content filter), or type the details below.';
+      }
       clear(results);
       results.style.display = found.length ? '' : 'none';
       for (const r of found) results.append(h('button', { class: 'row', onclick: () => {
@@ -103,7 +111,7 @@ function openAdd() {
     };
     q.addEventListener('keydown', e => { if (e.key === 'Enter') search(); });
     drawExtra();
-    body.append(h('div', { class: 'form' }, h('div', null, q, h('button', { class: 'btn alt', style: 'margin-top:8px', onclick: search }, 'Search')), results,
+    body.append(h('div', { class: 'form' }, h('div', null, q, h('button', { class: 'btn alt', style: 'margin-top:8px', onclick: search }, 'Search')), status, results,
       field('Title', title), field('Author', author), field('Pages', pages),
       field('Shelf', statusSelect(d.status, v => { d.status = v; drawExtra(); })), extra,
       h('button', { class: 'btn', onclick: () => {
