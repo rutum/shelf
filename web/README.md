@@ -27,3 +27,5 @@ Open the site in Safari > Share > Add to Home Screen.
 Title, author, shelf, rating, progress and cover, only with the emails you add, and only after they sign up and verify the same email. Notes never leave the device.
 
 Hosted on Netlify from this repo (base directory `web`).
+
+Repository is public; the site deploys from the web folder.
