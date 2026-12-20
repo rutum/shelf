@@ -1,4 +1,4 @@
-import { h, clear, coverEl, stars, sheet } from './ui.js';
+import { h, clear, coverEl, stars, sheet, safeCover } from './ui.js';
 import * as store from './store.js';
 import { searchBooks, lookupCover } from './openlibrary.js';
 import * as family from './family.js';
@@ -140,6 +140,33 @@ function starPicker(value, onpick) {
   return box;
 }
 
+/** Reads a pasted Amazon product link: the title words in the address and the product code (ASIN). No network. */
+function parseAmazon(text) {
+  let u;
+  try { u = new URL(String(text).trim()); } catch { return null; }
+  if (!/(^|\.)amazon\.[a-z.]+$/.test(u.hostname)) return null;
+  const parts = u.pathname.split('/').filter(Boolean);
+  const i = parts.findIndex(p => p === 'dp' || p === 'product');
+  const asin = i >= 0 && /^[A-Z0-9]{10}$/.test(parts[i + 1] || '') ? parts[i + 1] : null;
+  let slug = i > 0 && parts[i - 1] !== 'gp' ? parts[i - 1] : '';
+  try { slug = decodeURIComponent(slug); } catch { /* keep as is */ }
+  return { asin, title: slug.replace(/-/g, ' ').trim() };
+}
+
+/** A field to paste a cover image address (Amazon, Open Library, Apple or Google Books images). */
+function coverLinkField(current, onValid) {
+  const note = h('div', { class: 'note', style: 'margin:4px 0 0' }, 'On Amazon, press and hold the cover, then Copy Image Address.');
+  const input = h('input', { type: 'url', placeholder: 'https://m.media-amazon.com/images/...', value: current || '',
+    onchange: e => {
+      const v = e.target.value.trim();
+      if (!v) { note.textContent = ''; return onValid(null); }
+      const ok = safeCover(v);
+      if (ok) { note.textContent = 'Cover link accepted.'; onValid(ok); }
+      else note.textContent = 'That address is not allowed. Use an image address from Amazon, Open Library, Apple Books or Google Books.';
+    } });
+  return field('Cover image link (optional)', h('div', null, input, note));
+}
+
 function openAdd(opts = {}) {
   const wish = !!opts.wishlist;
   sheet(wish ? 'Add to Wishlist' : 'Add Book', (body, close) => {
@@ -151,6 +178,16 @@ function openAdd(opts = {}) {
     const title = h('input', { type: 'text', placeholder: 'Title' });
     const author = h('input', { type: 'text', placeholder: 'Author' });
     const pages = h('input', { type: 'number', min: '0', placeholder: 'Pages' });
+    const amazonNote = h('div', { class: 'note', style: 'margin:4px 0 0' });
+    const amazonIn = h('input', { type: 'url', placeholder: 'https://www.amazon.com/.../dp/...',
+      oninput: () => {
+        const info = parseAmazon(amazonIn.value);
+        if (!amazonIn.value.trim()) { d.amazonCover = null; amazonNote.textContent = ''; return; }
+        if (!info) { amazonNote.textContent = 'Paste the full product address from Amazon. Short amzn.to links cannot be read.'; return; }
+        if (info.title && !title.value.trim()) title.value = info.title;
+        d.amazonCover = info.asin ? `https://m.media-amazon.com/images/P/${info.asin}.01._SCLZZZZZZZ_.jpg` : null;
+        amazonNote.textContent = 'Filled in the title from the link. Check the title and add the author. If the cover is missing, paste a cover image link below.';
+      } });
     const tagsIn = h('input', { type: 'text', placeholder: 'fantasy, book club, borrowed', list: 'taglist', autocapitalize: 'none' });
     const tagList = h('datalist', { id: 'taglist' }, store.allTags().map(([t]) => h('option', { value: t })));
     const extra = h('div', { class: 'form', style: 'padding:0' });
@@ -182,7 +219,9 @@ function openAdd(opts = {}) {
     q.addEventListener('keydown', e => { if (e.key === 'Enter') search(); });
     drawExtra();
     body.append(h('div', { class: 'form' }, h('div', null, q, h('button', { class: 'btn alt', style: 'margin-top:8px', onclick: search }, 'Search')), status, results,
+      field('Amazon link (optional)', h('div', null, amazonIn, amazonNote)),
       field('Title', title), field('Author', author), field('Pages', pages),
+      coverLinkField('', v => { d.coverLink = v; }),
       field('Tags (separate with commas)', h('div', null, tagsIn, tagList)),
       wish ? field('Recommended by (optional)', recBy) : null,
       wish ? field('Note (optional)', wishNote) : null,
@@ -192,7 +231,7 @@ function openAdd(opts = {}) {
         const dup = store.findBook(title.value.trim(), author.value.trim());
         if (dup) { alert(dup.status === store.WISHLIST ? 'That book is already on your wishlist.' : `That book is already in your library (${dup.status}).`); return; }
         const book = store.addBook({ recommendedBy: wish ? recBy.value.trim() : '', notes: wish ? wishNote.value.trim() : '', title: title.value.trim(), author: author.value.trim(), pageCount: Number(pages.value) || 0,
-          coverURL: d.coverURL, tags: store.parseTags(tagsIn.value), status: d.status, rating: d.status === 'Finished' ? d.rating : 0,
+          coverURL: d.coverLink || d.coverURL || d.amazonCover || null, tags: store.parseTags(tagsIn.value), status: d.status, rating: d.status === 'Finished' ? d.rating : 0,
           dateFinished: d.status === 'Finished' ? d.dateFinished : null });
         if (!book.coverURL) fetchCover(book);
         close();
@@ -248,6 +287,7 @@ function openDetail(id) {
             b.shared && (!prof.sharingOn || !prof.sharedWith.length) ? h('div', { class: 'note', style: 'margin:4px 0 0' }, 'No one can see it yet. In Settings, under Family sharing, turn on sharing and add family emails.') : null) : null,
           field('Notes (private, never shared)', h('textarea', { oninput: e => store.updateBook(id, { notes: e.target.value }) }, b.notes)),
           !b.coverURL ? h('button', { class: 'btn alt', onclick: async () => { await fetchCover(b); draw(); } }, 'Find cover') : null,
+          coverLinkField(b.coverURL, v => { store.updateBook(id, { coverURL: v }); }),
           h('button', { class: 'btn danger', onclick: () => { if (confirm('Delete this book?')) { store.deleteBook(id); close(); } } }, 'Delete book')));
       const ta = body.querySelector('textarea'); if (ta) ta.value = b.notes;
     };
@@ -270,6 +310,7 @@ function openWish(id) {
         field('Tags', tagEditor(b)),
         field('Note', h('textarea', { oninput: e => store.updateBook(id, { notes: e.target.value }) }, b.notes)),
         !b.coverURL ? h('button', { class: 'btn alt', onclick: async () => { await fetchCover(b); close(); openWish(id); } }, 'Find cover') : null,
+        coverLinkField(b.coverURL, v => { store.updateBook(id, { coverURL: v }); }),
         h('button', { class: 'btn', onclick: () => move('Want to Read') }, 'Move to Want to Read'),
         h('button', { class: 'btn alt', onclick: () => move('Reading') }, 'Start reading now'),
         h('button', { class: 'btn danger', onclick: () => { if (confirm('Remove from wishlist?')) { store.deleteBook(id); close(); } } }, 'Remove from wishlist')));

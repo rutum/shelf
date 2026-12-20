@@ -21,7 +21,7 @@ export function clear(el) { while (el.firstChild) el.removeChild(el.firstChild);
 
 // Only known cover hosts are ever loaded, whatever a shared record claims.
 // (Open Library covers redirect to archive.org; Apple book covers live on mzstatic.com.)
-const COVER_HOSTS = [/^books\.google\.com$/, /^covers\.openlibrary\.org$/, /^([a-z0-9-]+\.)*archive\.org$/, /^([a-z0-9-]+\.)*mzstatic\.com$/];
+const COVER_HOSTS = [/^([a-z0-9-]+\.)*media-amazon\.com$/, /^([a-z0-9-]+\.)*ssl-images-amazon\.com$/, /^books\.google\.com$/, /^covers\.openlibrary\.org$/, /^([a-z0-9-]+\.)*archive\.org$/, /^([a-z0-9-]+\.)*mzstatic\.com$/];
 export function safeCover(u) {
   if (!u) return null;
   try {
