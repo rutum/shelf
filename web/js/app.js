@@ -26,7 +26,18 @@ function renderTabs() {
   }
 }
 
+const isGuest = () => localStorage.getItem('shelf.guest') === '1';
+
 function render() {
+  // With Firebase configured, the app opens on a login page until someone is signed in.
+  if (family.enabled && !isGuest() && !fam.user) {
+    tabsEl.style.display = 'none';
+    clear(root);
+    if (fam.ready) renderLogin();
+    else root.append(h('div', { class: 'login' }, h('img', { src: 'icon-192.png', alt: '', class: 'logo' }), h('h1', null, 'Shelf'), h('div', { class: 'note', style: 'text-align:center' }, 'Loading...')));
+    return;
+  }
+  tabsEl.style.display = '';
   renderTabs();
   clear(root);
   ({ library: renderLibrary, family: renderFamily, stats: renderStats, settings: renderSettings })[tab]();
@@ -179,6 +190,49 @@ function renderStats() {
 }
 
 /* ---------- Family ---------- */
+
+const AUTH_MSG = {
+  'invalid-credential': 'That email and password do not match.', 'wrong-password': 'That email and password do not match.',
+  'user-not-found': 'No account with that email. Tap Create account.', 'invalid-email': 'Enter a valid email address.',
+  'email-already-in-use': 'An account with that email exists. Tap Sign in.', 'weak-password': 'Use a password of at least 8 characters.',
+  'too-many-requests': 'Too many tries. Wait a few minutes and try again.', 'network-request-failed': 'No connection. Check your internet and try again.',
+  'operation-not-allowed': 'Email sign-in is turned off in Firebase.', 'missing-password': 'Enter your password.',
+};
+const authMsg = e => { const c = e && e.code ? e.code.replace('auth/', '') : ''; return AUTH_MSG[c] || errText(e); };
+
+function renderLogin() {
+  const email = h('input', { type: 'email', placeholder: 'Email', autocomplete: 'email', autocapitalize: 'none' });
+  const pw = h('input', { type: 'password', placeholder: 'Password (8+ characters)', autocomplete: 'current-password' });
+  const msg = h('div', { class: 'msg', style: 'display:none' });
+  const say = t => { msg.textContent = t; msg.style.display = t ? '' : 'none'; };
+  const run = (fn, needPw = true) => async () => {
+    const e = email.value.trim().toLowerCase();
+    if (!e) return say('Enter your email.');
+    if (needPw && pw.value.length < 8) return say('Password must be at least 8 characters.');
+    say(''); busy(true);
+    try { localStorage.removeItem('shelf.guest'); await fn(e, pw.value); }
+    catch (err) { say(authMsg(err)); busy(false); }
+  };
+  const buttons = [];
+  const busy = on => buttons.forEach(b => { b.disabled = on; });
+  const signInBtn = h('button', { class: 'btn', onclick: run(family.signIn) }, 'Sign in');
+  const signUpBtn = h('button', { class: 'btn alt', onclick: run(family.signUp) }, 'Create account');
+  buttons.push(signInBtn, signUpBtn);
+  pw.addEventListener('keydown', ev => { if (ev.key === 'Enter') signInBtn.click(); });
+  root.append(h('div', { class: 'login' },
+    h('img', { src: 'icon-192.png', alt: '', class: 'logo' }), h('h1', null, 'Shelf'),
+    h('div', { class: 'note', style: 'text-align:center' }, 'Sign in to keep your books in sync on every device.'),
+    h('div', { class: 'form', style: 'padding:12px 0' }, email, pw, signInBtn, signUpBtn),
+    msg,
+    h('div', { style: 'text-align:center' },
+      h('button', { class: 'linkbtn', onclick: async () => {
+        const e = email.value.trim().toLowerCase();
+        if (!e) return say('Enter your email above first, then tap Forgot password.');
+        try { await family.resetPassword(e); say('If an account exists for that email, a reset link is on its way.'); } catch (err) { say(authMsg(err)); }
+      } }, 'Forgot password?'),
+      h('button', { class: 'linkbtn', onclick: () => { localStorage.setItem('shelf.guest', '1'); render(); } }, 'Continue without an account (this device only)'))));
+  if (fam.msg) say(fam.msg);
+}
 
 const errText = e => (e && e.code ? e.code.replace('auth/', '').replace(/-/g, ' ') : (e && e.message) || 'Something went wrong');
 
@@ -369,10 +423,10 @@ store.onChange(() => { if (tab === 'library') { const y = window.scrollY; render
 render();
 if (family.enabled) {
   family.onAuth(u => {
-    fam.user = u; fam.msg = '';
-    if (u) beginSync(u); else endSync();
+    fam.ready = true; fam.user = u; fam.msg = '';
+    if (u) { localStorage.removeItem('shelf.guest'); beginSync(u); } else endSync();
     if (u && u.emailVerified) { loadMembers(); schedulePublish(1000); }
-    if (tab === 'family' || tab === 'settings') render();
-  });
+    render();
+  }).catch(() => { fam.ready = true; fam.msg = 'Could not reach the sign-in service. Check your connection.'; render(); });
 }
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

@@ -12,8 +12,9 @@ async function sdk() {
     import(V + 'firebase-app.js'), import(V + 'firebase-auth.js'), import(V + 'firebase-firestore.js'),
   ]);
   const app = appM.initializeApp(firebaseConfig);
-  const auth = authM.getAuth(app);
-  await authM.setPersistence(auth, authM.browserLocalPersistence);   // stay signed in on this device
+  // Email/password only: no popup or redirect resolver, so no Google iframe or script is needed.
+  // browserLocalPersistence keeps the user signed in on this device until they sign out.
+  const auth = authM.initializeAuth(app, { persistence: [authM.indexedDBLocalPersistence, authM.browserLocalPersistence] });
   fb = { authM, fsM, auth, db: fsM.getFirestore(app) };
   return fb;
 }
@@ -30,6 +31,10 @@ export async function signUp(email, password) {
 export async function signIn(email, password) {
   const { authM, auth } = await sdk();
   await authM.signInWithEmailAndPassword(auth, email, password);
+}
+export async function resetPassword(email) {
+  const { authM, auth } = await sdk();
+  await authM.sendPasswordResetEmail(auth, email);
 }
 export async function signOutUser() { const { authM, auth } = await sdk(); await authM.signOut(auth); }
 export async function resendVerification() {

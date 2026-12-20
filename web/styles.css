@@ -58,3 +58,8 @@ textarea { min-height:110px; }
 .chips { display:flex; flex-wrap:wrap; gap:6px; padding:4px 16px; }
 .chip { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:4px 10px; font-size:13px; }
 .chip button { background:none; border:0; color:var(--muted); }
+
+.login { max-width:380px; margin:0 auto; padding:56px 24px 24px; }
+.login h1 { text-align:center; margin:0 0 6px; }
+.login .logo { width:92px; height:92px; border-radius:22px; display:block; margin:0 auto 12px; box-shadow:0 4px 14px rgba(0,0,0,.25); }
+.linkbtn { display:block; width:100%; background:none; border:0; color:var(--accent); padding:12px; font-size:14px; }
