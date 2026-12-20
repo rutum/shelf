@@ -89,17 +89,31 @@ function renderLibrary() {
       tagRow.append(h('button', { class: 'tagchip' + (tagFilter ? '' : ' on'), onclick: () => { tagFilter = null; fill(); } }, 'All tags'));
       for (const [t, n] of tags) tagRow.append(h('button', { class: 'tagchip' + (tagFilter === t ? ' on' : ''), onclick: () => { tagFilter = tagFilter === t ? null : t; fill(); } }, `${t} (${n})`));
     }
-    const q = query.toLowerCase();
-    const shown = all.filter(b => b.status === shelf &&
-      (!tagFilter || (b.tags || []).includes(tagFilter)) &&
-      (!q || b.title.toLowerCase().includes(q) || b.author.toLowerCase().includes(q) ||
-        (b.recommendedBy || '').toLowerCase().includes(q) || (b.tags || []).some(t => t.includes(q))));
+    const q = query.trim().toLowerCase();
+    const hit = b => b.title.toLowerCase().includes(q) || b.author.toLowerCase().includes(q) ||
+      (b.recommendedBy || '').toLowerCase().includes(q) || (b.tags || []).some(t => t.includes(q));
+    if (q) {
+      // Searching looks across every shelf, so a title is found wherever it is.
+      grid.className = '';
+      const hits = all.filter(hit);
+      if (!hits.length) grid.append(h('div', { class: 'empty' }, `No books match "${query.trim()}".`));
+      for (const s of SEGMENTS) {
+        const part = hits.filter(b => b.status === s);
+        if (!part.length) continue;
+        const isWish = s === store.WISHLIST;
+        const box = h('div', { class: isWish ? 'list' : 'grid' });
+        for (const b of part) box.append(isWish ? wishRow(b) : bookCard(b));
+        grid.append(h('h2', { style: 'margin:14px 16px 6px;font-size:15px' }, `${SHORT[s]} (${part.length})`), box);
+      }
+      return;
+    }
+    const shown = all.filter(b => b.status === shelf && (!tagFilter || (b.tags || []).includes(tagFilter)));
     if (!shown.length) grid.append(h('div', { class: 'empty', style: 'grid-column:1/-1' },
       wishing ? 'Your wishlist is empty. Tap + to save a book you spot or hear about.' : 'No books here yet. Tap + to add one.'));
     for (const b of shown) grid.append(wishing ? wishRow(b) : bookCard(b));
   };
   add(h('h1', null, 'Library'), ...[driveBanner()].filter(Boolean),
-    h('div', { class: 'pad' }, h('input', { type: 'search', placeholder: 'Search titles, authors, tags', value: query,
+    h('div', { class: 'pad' }, h('input', { type: 'search', placeholder: 'Search all books by title, author or tag', value: query,
       oninput: e => { query = e.target.value; fill(); } })),
     seg, tagRow, grid,
     h('button', { class: 'fab', 'aria-label': 'Add book', onclick: () => openAdd(shelf === store.WISHLIST ? { wishlist: true } : {}) }, '+'));
