@@ -30,6 +30,12 @@ Hosted on Netlify from this repo (base directory `web`).
 
 Repository is public; the site deploys from the web folder.
 
+## Better book search with Google Books (optional)
+Open Library and Apple Books miss niche and self-published titles. Google Books finds many more, but it needs a key.
+1. In the same Google Cloud project, enable **Books API**: https://console.cloud.google.com/apis/library/books.googleapis.com
+2. Credentials > Create credentials > **API key**. Click **Restrict key**: Application restrictions = **Websites** with your site address (for example `https://shelf-bookkeeper.netlify.app/*`), API restrictions = **Books API**.
+3. Paste the key into `googleBooksKey` in `js/google-config.js` and push. The key is visible in the page, which is why the two restrictions matter.
+
 ## Google Drive backup (optional, one tap)
 Saves one file, `Shelf-Backup.json`, to the user's own Google Drive. The app asks only for the `drive.file` permission, so it can see no other file.
 1. console.cloud.google.com: choose the same project as Firebase (`shelf-c6480`).
