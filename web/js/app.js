@@ -12,7 +12,7 @@ const SHORT = { 'Reading': 'Reading', 'Want to Read': 'Want to Read', 'Finished'
 // Appends to the page; flattens arrays and skips null/false so conditional sections never print as text.
 const add = (...kids) => root.append(...kids.flat(Infinity).filter(k => k != null && k !== false));
 
-let tab = 'library', shelf = 'Reading', query = '';
+let tab = 'library', shelf = 'Reading', query = '', tagFilter = null;
 const fam = { user: null, members: [], msg: '', busy: false };
 const prof = (() => {
   try { return { name: '', sharedWith: [], sharingOn: false, updatedAt: 0, ...JSON.parse(localStorage.getItem('shelf.family')) }; }
@@ -53,16 +53,24 @@ function render() {
 function renderLibrary() {
   const grid = h('div', { class: 'grid' });
   const seg = h('div', { class: 'seg' });
+  const tagRow = h('div', { class: 'tagrow' });
   const fill = () => {
-    clear(seg); clear(grid);
+    clear(seg); clear(grid); clear(tagRow);
     const all = store.getBooks();
+    const tags = store.allTags();
+    if (tagFilter && !tags.some(([t]) => t === tagFilter)) tagFilter = null;
+    if (tags.length) {
+      tagRow.append(h('button', { class: 'tagchip' + (tagFilter ? '' : ' on'), onclick: () => { tagFilter = null; fill(); } }, 'All tags'));
+      for (const [t, n] of tags) tagRow.append(h('button', { class: 'tagchip' + (tagFilter === t ? ' on' : ''), onclick: () => { tagFilter = tagFilter === t ? null : t; fill(); } }, `${t} (${n})`));
+    }
     for (const s of store.STATUSES) {
       seg.append(h('button', { class: s === shelf ? 'on' : '', onclick: () => { shelf = s; fill(); } },
         `${SHORT[s]} (${all.filter(b => b.status === s).length})`));
     }
     const q = query.toLowerCase();
     const shown = all.filter(b => b.status === shelf &&
-      (!q || b.title.toLowerCase().includes(q) || b.author.toLowerCase().includes(q)));
+      (!tagFilter || (b.tags || []).includes(tagFilter)) &&
+      (!q || b.title.toLowerCase().includes(q) || b.author.toLowerCase().includes(q) || (b.tags || []).some(t => t.includes(q))));
     if (!shown.length) grid.append(h('div', { class: 'empty', style: 'grid-column:1/-1' }, 'No books here yet. Tap + to add one.'));
     for (const b of shown) {
       grid.append(h('button', { class: 'card', onclick: () => openDetail(b.id) },
@@ -73,9 +81,9 @@ function renderLibrary() {
     }
   };
   add(h('h1', null, 'Library'), ...[driveBanner()].filter(Boolean),
-    h('div', { class: 'pad' }, h('input', { type: 'search', placeholder: 'Search your books', value: query,
+    h('div', { class: 'pad' }, h('input', { type: 'search', placeholder: 'Search titles, authors, tags', value: query,
       oninput: e => { query = e.target.value; fill(); } })),
-    seg, grid, h('button', { class: 'fab', 'aria-label': 'Add book', onclick: () => openAdd() }, '+'));
+    seg, tagRow, grid, h('button', { class: 'fab', 'aria-label': 'Add book', onclick: () => openAdd() }, '+'));
   fill();
 }
 
@@ -121,6 +129,8 @@ function openAdd() {
     const title = h('input', { type: 'text', placeholder: 'Title' });
     const author = h('input', { type: 'text', placeholder: 'Author' });
     const pages = h('input', { type: 'number', min: '0', placeholder: 'Pages' });
+    const tagsIn = h('input', { type: 'text', placeholder: 'fantasy, book club, borrowed', list: 'taglist', autocapitalize: 'none' });
+    const tagList = h('datalist', { id: 'taglist' }, store.allTags().map(([t]) => h('option', { value: t })));
     const extra = h('div', { class: 'form', style: 'padding:0' });
     const drawExtra = () => {
       clear(extra);
@@ -151,11 +161,12 @@ function openAdd() {
     drawExtra();
     body.append(h('div', { class: 'form' }, h('div', null, q, h('button', { class: 'btn alt', style: 'margin-top:8px', onclick: search }, 'Search')), status, results,
       field('Title', title), field('Author', author), field('Pages', pages),
+      field('Tags (separate with commas)', h('div', null, tagsIn, tagList)),
       field('Shelf', statusSelect(d.status, v => { d.status = v; drawExtra(); })), extra,
       h('button', { class: 'btn', onclick: () => {
         if (!title.value.trim()) { title.focus(); return; }
         const book = store.addBook({ title: title.value.trim(), author: author.value.trim(), pageCount: Number(pages.value) || 0,
-          coverURL: d.coverURL, status: d.status, rating: d.status === 'Finished' ? d.rating : 0,
+          coverURL: d.coverURL, tags: store.parseTags(tagsIn.value), status: d.status, rating: d.status === 'Finished' ? d.rating : 0,
           dateFinished: d.status === 'Finished' ? d.dateFinished : null });
         if (!book.coverURL) fetchCover(book);
         close();
@@ -166,6 +177,26 @@ function openAdd() {
 async function fetchCover(book) {
   const r = await lookupCover(book.title, book.author);
   if (r) store.updateBook(book.id, { coverURL: r.coverURL, pageCount: book.pageCount || r.pageCount });
+}
+
+function tagEditor(b) {
+  const cur = () => (store.getBook(b.id) || {}).tags || [];
+  const chips = h('div', { class: 'chips', style: 'padding:0 0 6px' });
+  const input = h('input', { type: 'text', placeholder: 'Add a tag, then press Enter', list: 'taglist', autocapitalize: 'none', enterkeyhint: 'done' });
+  const list = h('datalist', { id: 'taglist' }, store.allTags().map(([t]) => h('option', { value: t })));
+  const draw = () => {
+    clear(chips);
+    for (const t of cur()) chips.append(h('span', { class: 'chip' }, t, ' ',
+      h('button', { 'aria-label': 'Remove tag ' + t, onclick: () => { store.setTags(b.id, cur().filter(x => x !== t)); draw(); } }, '✕')));
+  };
+  const addTag = () => {
+    const more = store.parseTags(input.value);
+    if (more.length) { store.setTags(b.id, [...cur(), ...more]); input.value = ''; draw(); }
+  };
+  input.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); addTag(); } });
+  input.addEventListener('blur', addTag);
+  draw();
+  return h('div', null, chips, input, list);
 }
 
 function openDetail(id) {
@@ -186,6 +217,9 @@ function openDetail(id) {
               oninput: e => { page.textContent = `Page ${e.target.value} of ${b.pageCount}`; },
               onchange: e => store.updateBook(id, { currentPage: Number(e.target.value) }) }), page)) : null,
           b.status === 'Finished' ? field('Rating', starPicker(b.rating, v => store.updateBook(id, { rating: v }))) : null,
+          field('Tags', tagEditor(b)),
+          family.enabled && fam.user ? h('div', null, h('label', null, h('input', { type: 'checkbox', checked: !!b.shared, onchange: e => { store.updateBook(id, { shared: e.target.checked }); draw(); } }), ' Share this book with family'),
+            b.shared && (!prof.sharingOn || !prof.sharedWith.length) ? h('div', { class: 'note', style: 'margin:4px 0 0' }, 'No one can see it yet. In the Family tab, turn on sharing and add family emails.') : null) : null,
           field('Notes (private, never shared)', h('textarea', { oninput: e => store.updateBook(id, { notes: e.target.value }) }, b.notes)),
           !b.coverURL ? h('button', { class: 'btn alt', onclick: async () => { await fetchCover(b); draw(); } }, 'Find cover') : null,
           h('button', { class: 'btn danger', onclick: () => { if (confirm('Delete this book?')) { store.deleteBook(id); close(); } } }, 'Delete book')));
@@ -284,19 +318,22 @@ function renderFamily() {
   const drawChips = () => { clear(chips); for (const e of prof.sharedWith) chips.append(h('span', { class: 'chip' }, e, ' ', h('button', { 'aria-label': 'Remove', onclick: () => { prof.sharedWith = prof.sharedWith.filter(x => x !== e); saveProf(); drawChips(); schedulePublish(); } }, '✕'))); };
   drawChips();
   add(
-    h('h2', null, 'Share my list'),
+    h('h2', null, 'Share books with family'),
     h('div', { class: 'form' }, name,
-      h('label', null, h('input', { type: 'checkbox', checked: prof.sharingOn, onchange: e => { prof.sharingOn = e.target.checked; saveProf(); schedulePublish(0); } }), ' Share my reading list with the people below'),
+      h('label', null, h('input', { type: 'checkbox', checked: prof.sharingOn, onchange: e => { prof.sharingOn = e.target.checked; saveProf(); schedulePublish(0); } }), ' Let the people below see the books I choose'),
       h('div', { style: 'display:flex;gap:8px' }, email, h('button', { class: 'btn', onclick: () => {
         const v = email.value.trim().toLowerCase();
         if (/^\S+@\S+\.\S+$/.test(v) && !prof.sharedWith.includes(v) && prof.sharedWith.length < 10) { prof.sharedWith.push(v); saveProf(); email.value = ''; drawChips(); schedulePublish(); }
       } }, 'Add'))), chips,
-    h('div', { class: 'note' }, 'They see titles, authors, shelves, ratings and progress. Notes stay on this device. They must sign up with the same email address.'),
+    h('div', { class: 'note' }, 'Open a book and turn on Share this book with family. They see only those books: title, author, shelf, rating and progress. Tags and notes stay private. They must sign up with the same email address.'),
+    h('div', { class: 'form', style: 'grid-template-columns:1fr 1fr' },
+      h('button', { class: 'btn alt', onclick: () => { if (confirm('Share all your books with family?')) store.setAllShared(true); } }, 'Share all books'),
+      h('button', { class: 'btn alt', onclick: () => store.setAllShared(false) }, 'Stop sharing all')),
     fam.msg ? h('div', { class: 'msg' }, fam.msg) : null,
-    h('h2', null, 'Family reading lists'),
+    h('h2', null, 'Shared with me'),
     fam.members.length ? h('div', { class: 'list' }, fam.members.map(m => h('button', { class: 'row', onclick: () => openMember(m) },
       h('div', { class: 'grow' }, h('div', null, m.name), h('div', { class: 'note', style: 'margin:0' }, `${m.books.length} books`))))) :
-      h('div', { class: 'note' }, fam.busy ? 'Loading...' : 'No one has shared a list with you yet.'),
+      h('div', { class: 'note' }, fam.busy ? 'Loading...' : 'No one has shared books with you yet.'),
     h('div', { class: 'form' }, h('button', { class: 'btn alt', onclick: loadMembers }, 'Refresh')));
 }
 
@@ -341,7 +378,7 @@ function schedulePublish(delay = 3000) {
   clearTimeout(pubTimer);
   if (!family.enabled || !prof.sharingOn || !prof.name || !fam.user || !fam.user.emailVerified) return;
   pubTimer = setTimeout(async () => {
-    try { await family.publish(prof, store.getBooks()); fam.msg = ''; }
+    try { await family.publish(prof, store.getBooks().filter(b => b.shared)); fam.msg = ''; }
     catch (e) { fam.msg = 'Could not update your shared list: ' + errText(e); if (tab === 'family') render(); }
   }, delay);
 }

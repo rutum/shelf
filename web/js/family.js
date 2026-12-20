@@ -108,6 +108,7 @@ export async function startSync(uid, h) {
 
 const libraryDoc = b => ({
   title: b.title, author: b.author, status: b.status, rating: b.rating, notes: b.notes,
+  tags: b.tags || [], shared: !!b.shared,
   coverURL: b.coverURL || null, pageCount: b.pageCount, currentPage: b.currentPage,
   dateAdded: b.dateAdded, dateFinished: b.dateFinished || null, updatedAt: b.updatedAt, deleted: !!b.deleted,
 });

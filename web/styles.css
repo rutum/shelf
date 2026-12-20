@@ -63,3 +63,8 @@ textarea { min-height:110px; }
 .login h1 { text-align:center; margin:0 0 6px; }
 .login .logo { width:92px; height:92px; border-radius:22px; display:block; margin:0 auto 12px; box-shadow:0 4px 14px rgba(0,0,0,.25); }
 .linkbtn { display:block; width:100%; background:none; border:0; color:var(--accent); padding:12px; font-size:14px; }
+
+.tagrow { display:flex; gap:6px; overflow-x:auto; padding:0 16px 6px; -webkit-overflow-scrolling:touch; }
+.tagrow:empty { display:none; }
+.tagchip { flex:none; background:var(--card); border:1px solid var(--line); border-radius:16px; padding:4px 11px; font-size:13px; color:var(--text); }
+.tagchip.on { background:var(--accent); border-color:var(--accent); color:#fff; }

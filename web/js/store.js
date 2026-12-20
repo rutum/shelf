@@ -18,6 +18,16 @@ function cyrb53(str, seed = 0) {
 }
 export const keyFor = (title, author) => 'b' + cyrb53(norm(title) + '|' + norm(author)).toString(16).padStart(14, '0');
 
+const cleanTags = t => {
+  const out = [];
+  for (const x of Array.isArray(t) ? t : []) {
+    const v = String(x).trim().toLowerCase().replace(/\s+/g, ' ').slice(0, 30);
+    if (v && !out.includes(v)) out.push(v);
+    if (out.length >= 20) break;
+  }
+  return out;
+};
+
 const today = () => new Date().toISOString().slice(0, 10);
 const num = (v, lo, hi) => Math.min(hi, Math.max(lo, Number(v) || 0));
 
@@ -29,6 +39,8 @@ function clean(d, id) {
     status: STATUSES.includes(d.status) ? d.status : 'Want to Read',
     rating: num(d.rating, 0, 5),
     notes: String(d.notes || '').slice(0, 20000),
+    tags: cleanTags(d.tags),
+    shared: !!d.shared,
     coverURL: typeof d.coverURL === 'string' ? d.coverURL : null,
     pageCount: num(d.pageCount, 0, 100000),
     currentPage: num(d.currentPage, 0, 100000),
@@ -108,6 +120,21 @@ export function deleteBook(id) {
   b.deleted = true;     // kept as a marker so other devices delete it too
   b.notes = '';
   touch(b);
+  save();
+}
+
+/** [tag, count] pairs for all live books, sorted by name. */
+export function allTags() {
+  const m = new Map();
+  for (const b of getBooks()) for (const t of b.tags || []) m.set(t, (m.get(t) || 0) + 1);
+  return [...m].sort((a, b) => a[0].localeCompare(b[0]));
+}
+export function setTags(id, tags) { updateBook(id, { tags: cleanTags(tags) }); }
+export const parseTags = text => cleanTags(String(text || '').split(','));
+
+/** Turns family sharing on or off for every book at once. */
+export function setAllShared(flag) {
+  for (const b of getBooks()) if (b.shared !== flag) { b.shared = flag; touch(b); }
   save();
 }
 
