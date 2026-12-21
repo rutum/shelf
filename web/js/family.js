@@ -1,4 +1,4 @@
-// Sign-in and private sync on Firebase (Auth + Firestore). Loaded only when firebase-config.js is filled in.
+// Sign-in, private sync, and optional sharing of the Finished shelf, on Firebase (Auth + Firestore).
 import { firebaseConfig } from './firebase-config.js';
 
 export const enabled = Boolean(firebaseConfig.apiKey && firebaseConfig.projectId);
@@ -49,18 +49,52 @@ export async function refreshUser() {
   return auth.currentUser;
 }
 
-/** Family sharing was removed: delete any shared copy and profile once per device. */
-export async function removeSharedCopy(uid) {
-  if (localStorage.getItem('shelf.sharedCleaned')) return;
+/* ---------- Sharing the Finished shelf with chosen people ---------- */
+
+const emptyProfile = () => ({ name: '', sharedWith: [], sharingOn: false });
+
+export async function getProfile(uid) {
   const { fsM, db } = await sdk();
-  const snap = await fsM.getDocs(fsM.collection(db, 'users', uid, 'books'));
-  for (let i = 0; i < snap.docs.length; i += 400) {
+  const snap = await fsM.getDoc(fsM.doc(db, 'users', uid));
+  const d = snap.exists() ? snap.data() : {};
+  return { ...emptyProfile(), name: String(d.name || ''), sharedWith: Array.isArray(d.sharedWith) ? d.sharedWith : [], sharingOn: !!d.sharingOn };
+}
+
+const shareable = b => ({
+  title: String(b.title).slice(0, 300), author: String(b.author || '').slice(0, 200), rating: b.rating || 0,
+  pageCount: b.pageCount || 0, coverURL: b.coverURL || null, dateFinished: b.dateFinished || null,
+});
+
+/** Saves the sharing profile and mirrors the Finished shelf (never notes or tags) for the people listed. */
+export async function publish(uid, profile, finished) {
+  const { fsM, db } = await sdk();
+  await fsM.setDoc(fsM.doc(db, 'users', uid), {
+    name: profile.name.slice(0, 60), sharedWith: profile.sharedWith, sharingOn: !!profile.sharingOn, updatedAt: Date.now(),
+  }, { merge: true });
+  const col = fsM.collection(db, 'users', uid, 'books');
+  const on = profile.sharingOn && profile.sharedWith.length > 0;
+  const want = on ? finished : [];
+  const keep = new Set(want.map(b => b.id));
+  const existing = await fsM.getDocs(col);
+  const ops = [
+    ...want.map(b => ({ set: [fsM.doc(col, b.id), shareable(b)] })),
+    ...existing.docs.filter(d => !keep.has(d.id)).map(d => ({ del: d.ref })),
+  ];
+  for (let i = 0; i < ops.length; i += 400) {
     const batch = fsM.writeBatch(db);
-    snap.docs.slice(i, i + 400).forEach(d => batch.delete(d.ref));
+    for (const op of ops.slice(i, i + 400)) op.set ? batch.set(...op.set) : batch.delete(op.del);
     await batch.commit();
   }
-  await fsM.deleteDoc(fsM.doc(db, 'users', uid));
-  localStorage.setItem('shelf.sharedCleaned', '1');
+}
+
+/** People who shared their Finished shelf with this (verified) email. */
+export async function loadFamily(email) {
+  const { fsM, db } = await sdk();
+  const people = await fsM.getDocs(fsM.query(fsM.collection(db, 'users'), fsM.where('sharedWith', 'array-contains', email)));
+  return Promise.all(people.docs.map(async p => {
+    const snap = await fsM.getDocs(fsM.collection(db, 'users', p.id, 'books'));
+    return { uid: p.id, name: String(p.data().name || 'A friend'), books: snap.docs.map(d => ({ id: d.id, ...d.data() })) };
+  }));
 }
 
 /* ---------- Sync of the user's own library (private, includes notes) ---------- */
