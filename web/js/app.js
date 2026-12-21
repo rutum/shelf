@@ -580,6 +580,11 @@ function renderSettings() {
     const f = e.target.files[0]; if (!f) return;
     try { const n = store.importJSON(await f.text()); say(`Restored ${n} book${n === 1 ? '' : 's'}. Finding covers...`); fillMissingCovers(); } catch (err) { say('Restore failed: ' + err.message); }
   } });
+  const csv = h('input', { type: 'file', accept: '.csv,text/csv', style: 'display:none', onchange: async e => {
+    const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+    try { const r = store.importGoodreads(await f.text()); say(`Imported ${r.added} book${r.added === 1 ? '' : 's'} from Goodreads${r.skipped ? `, skipped ${r.skipped} already in your library` : ''}. Finding covers...`); fillMissingCovers(); }
+    catch (err) { say('Import failed: ' + err.message); }
+  } });
   add(h('h1', null, 'Settings'),
     h('h2', null, 'Backup'),
     h('div', { class: 'form' },
@@ -587,7 +592,8 @@ function renderSettings() {
         const a = h('a', { href: URL.createObjectURL(new Blob([store.exportJSON()], { type: 'application/json' })), download: `Shelf-Backup-${new Date().toISOString().slice(0, 10)}.json` });
         document.body.append(a); a.click(); a.remove(); say('Backup downloaded. Save it to iCloud Drive, Google Drive or Dropbox from the Files app.');
       } }, 'Back up library'),
-      h('button', { class: 'btn alt', onclick: () => file.click() }, 'Restore from backup'), file),
+      h('button', { class: 'btn alt', onclick: () => file.click() }, 'Restore from backup'), file,
+      h('button', { class: 'btn alt', onclick: () => csv.click() }, 'Import from Goodreads (CSV)'), csv),
     gdrive.enabled ? [h('h2', null, 'Google Drive'), h('div', { class: 'form' },
       h('button', { class: 'btn', onclick: async () => {
         try { say('Backing up...'); await gdrive.backup(store.exportJSON()); say('Backed up to Google Drive just now.'); } catch (err) { say('Drive backup failed: ' + err.message); }

@@ -158,6 +158,59 @@ export function importJSON(text) {
   return added;
 }
 
+/** Minimal CSV reader: quoted fields, doubled quotes and line breaks inside quotes. */
+function parseCSV(text) {
+  const rows = []; let row = [], cur = '', q = false;
+  const t = String(text).replace(/^\uFEFF/, '');
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i];
+    if (q) { if (c === '"') { if (t[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += c; }
+    else if (c === '"') q = true;
+    else if (c === ',') { row.push(cur); cur = ''; }
+    else if (c === '\n' || c === '\r') { if (c === '\r' && t[i + 1] === '\n') i++; row.push(cur); rows.push(row); row = []; cur = ''; }
+    else cur += c;
+  }
+  if (cur || row.length) { row.push(cur); rows.push(row); }
+  return rows.filter(r => r.some(x => x.trim()));
+}
+
+/** Imports a Goodreads library export (CSV). Returns { added, skipped }. */
+export function importGoodreads(text) {
+  const rows = parseCSV(text);
+  if (rows.length < 2) throw new Error('That file has no books in it.');
+  const head = rows[0].map(x => x.trim().toLowerCase());
+  const col = name => head.indexOf(name);
+  const iTitle = col('title');
+  if (iTitle < 0) throw new Error('This does not look like a Goodreads export (no Title column).');
+  const get = (r, name) => { const i = col(name); return i < 0 ? '' : String(r[i] || '').trim(); };
+  const date = s => { const m = /^(\d{4})[\/-](\d{1,2})[\/-](\d{1,2})/.exec(s); return m ? `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}` : null; };
+  const shelves = { 'read': 'Finished', 'currently-reading': 'Reading', 'to-read': 'Want to Read' };
+  let added = 0, skipped = 0;
+  for (const r of rows.slice(1)) {
+    const title = String(r[iTitle] || '').replace(/\s*\([^()]*#\d+[^()]*\)\s*$/, '').trim();   // drop "(Series, #2)"
+    if (!title) continue;
+    const author = get(r, 'author');
+    const id = keyFor(title, author);
+    const old = all.find(x => x.id === id);
+    if (old && !old.deleted) { skipped++; continue; }
+    const readOn = date(get(r, 'date read'));
+    const ex = get(r, 'exclusive shelf').toLowerCase();
+    const status = shelves[ex] || (readOn ? 'Finished' : 'Want to Read');
+    const tags = get(r, 'bookshelves').split(',').map(s => s.trim()).filter(s => s && !shelves[s.toLowerCase()]);
+    const book = clean({
+      title, author, status, rating: Number(get(r, 'my rating')) || 0, notes: get(r, 'private notes'), tags,
+      pageCount: Number(get(r, 'number of pages')) || 0, dateAdded: date(get(r, 'date added')) ? date(get(r, 'date added')) + 'T12:00:00.000Z' : undefined,
+      dateFinished: status === 'Finished' ? (readOn || today()) : null, deleted: false,
+    }, id);
+    if (status === 'Finished' && book.pageCount) book.currentPage = book.pageCount;
+    if (old) Object.assign(old, book); else all.push(book);
+    touch(old || book);
+    added++;
+  }
+  save();
+  return { added, skipped };
+}
+
 /* ---- sync support ---- */
 
 /** Merges books read from the cloud. Newer wins per book. Returns true if anything changed. */
