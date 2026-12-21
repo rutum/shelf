@@ -1,4 +1,4 @@
-// Sign-in, private sync, and optional sharing of the Finished shelf, on Firebase (Auth + Firestore).
+// Sign-in, private sync, and optional sharing of shelves, on Firebase (Auth + Firestore).
 import { firebaseConfig } from './firebase-config.js';
 
 export const enabled = Boolean(firebaseConfig.apiKey && firebaseConfig.projectId);
@@ -61,11 +61,11 @@ export async function getProfile(uid) {
 }
 
 const shareable = b => ({
-  title: String(b.title).slice(0, 300), author: String(b.author || '').slice(0, 200), rating: b.rating || 0,
+  title: String(b.title).slice(0, 300), author: String(b.author || '').slice(0, 200), status: b.status, rating: b.rating || 0,
   pageCount: b.pageCount || 0, coverURL: b.coverURL || null, dateFinished: b.dateFinished || null,
 });
 
-/** Saves the sharing profile and mirrors the Finished shelf (never notes or tags) for the people listed. */
+/** Saves the sharing profile and mirrors the shelves (never notes, tags or the wishlist) for the people listed. */
 export async function publish(uid, profile, finished) {
   const { fsM, db } = await sdk();
   await fsM.setDoc(fsM.doc(db, 'users', uid), {
@@ -87,7 +87,7 @@ export async function publish(uid, profile, finished) {
   }
 }
 
-/** People who shared their Finished shelf with this (verified) email. */
+/** People who shared their shelves with this (verified) email. */
 export async function loadFamily(email) {
   const { fsM, db } = await sdk();
   const people = await fsM.getDocs(fsM.query(fsM.collection(db, 'users'), fsM.where('sharedWith', 'array-contains', email)));

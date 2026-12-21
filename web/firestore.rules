@@ -10,7 +10,7 @@ service cloud.firestore {
         && request.auth.token.email in get(/databases/$(db)/documents/users/$(uid)).data.sharedWith;
     }
 
-    // One profile per person: display name plus the emails allowed to see their Finished shelf.
+    // One profile per person: display name plus the emails allowed to see their shelves.
     match /users/{uid} {
       allow read: if owner(uid);
       allow read: if verifiedEmail() && request.auth.token.email in resource.data.sharedWith;
@@ -20,14 +20,15 @@ service cloud.firestore {
         && request.resource.data.sharedWith is list && request.resource.data.sharedWith.size() <= 10;
       allow delete: if owner(uid);
 
-      // Shared copy of the Finished shelf. Never contains notes, tags or other shelves.
+      // Shared copy of the Reading, To Read and Finished shelves. Never contains notes, tags or the wishlist.
       match /books/{bookId} {
         allow read: if owner(uid);
         allow read: if sharedWithMe(uid);
         allow create, update: if owner(uid)
-          && request.resource.data.keys().hasOnly(['title', 'author', 'rating', 'pageCount', 'coverURL', 'dateFinished'])
+          && request.resource.data.keys().hasOnly(['title', 'author', 'status', 'rating', 'pageCount', 'coverURL', 'dateFinished'])
           && request.resource.data.title is string && request.resource.data.title.size() <= 300
-          && request.resource.data.author is string && request.resource.data.author.size() <= 200;
+          && request.resource.data.author is string && request.resource.data.author.size() <= 200
+          && request.resource.data.status in ['Reading', 'Want to Read', 'Finished'];
         allow delete: if owner(uid);
       }
 

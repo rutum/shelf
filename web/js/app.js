@@ -450,9 +450,9 @@ function renderLogin() {
 
 const errText = e => (e && e.code ? e.code.replace('auth/', '').replace(/-/g, ' ') : (e && e.message) || 'Something went wrong');
 
-/* ---------- Sharing the Finished shelf ---------- */
+/* ---------- Sharing shelves with chosen people ---------- */
 
-const finishedBooks = () => store.getBooks().filter(b => b.status === 'Finished');
+const sharedBooks = () => store.getBooks().filter(b => b.status !== store.WISHLIST);
 let pubTimer, pubSig = '';
 function schedulePublish(delay = 3000) {
   clearTimeout(pubTimer);
@@ -463,8 +463,8 @@ function schedulePublish(delay = 3000) {
 async function saveSharing(rerender = true) {
   const p = fam.prof;
   if (!fam.user || !p) return;
-  const fin = finishedBooks();
-  const sig = JSON.stringify([p.name, p.sharedWith, p.sharingOn, fin.map(b => [b.id, b.rating, b.coverURL, b.dateFinished])]);
+  const fin = sharedBooks();
+  const sig = JSON.stringify([p.name, p.sharedWith, p.sharingOn, fin.map(b => [b.id, b.status, b.rating, b.coverURL, b.dateFinished])]);
   if (sig === pubSig) return;
   try { await family.publish(fam.user.uid, p, fin); pubSig = sig; fam.msg = ''; }
   catch (e) { fam.msg = 'Could not update sharing: ' + errText(e); if (tab === 'settings') render(); }
@@ -480,18 +480,41 @@ async function loadMembers() {
 
 function openMember(m) {
   sheet(m.name, body => {
-    const books = [...m.books].sort((a, b) => String(b.dateFinished || '').localeCompare(String(a.dateFinished || '')));
-    if (!books.length) return body.append(h('div', { class: 'empty' }, 'No finished books shared yet.'));
-    body.append(h('h2', null, `Finished (${books.length})`), h('div', { class: 'list' }, books.map(b => h('div', { class: 'row' }, coverEl(b),
-      h('div', { class: 'grow' }, h('div', null, b.title), h('div', { class: 'note', style: 'margin:0' }, b.author),
-        b.rating ? h('div', { class: 'star' }, stars(Math.min(5, b.rating))) : null)))));
+    let shelfName = 'Reading';
+    const list = h('div');
+    const draw = () => {
+      clear(list);
+      const books = m.books.filter(b => b.status === shelfName)
+        .sort((a, b) => String(b.dateFinished || '').localeCompare(String(a.dateFinished || '')) || a.title.localeCompare(b.title));
+      if (!books.length) list.append(h('div', { class: 'empty' }, 'Nothing here yet.'));
+      list.append(h('div', { class: 'list' }, books.map(b => {
+        const mine = store.findBook(b.title, b.author);
+        const add = h('select', { 'aria-label': 'Add to my list', onchange: e => {
+          const status = e.target.value;
+          if (!status) return;
+          store.addBook({ title: b.title, author: b.author || '', status, pageCount: b.pageCount || 0, coverURL: b.coverURL || null, tags: [],
+            recommendedBy: status === store.WISHLIST ? m.name : '', rating: 0, dateFinished: status === 'Finished' ? new Date().toISOString().slice(0, 10) : null });
+          draw();
+        } }, h('option', { value: '' }, 'Add to my list...'),
+          h('option', { value: store.WISHLIST }, 'Wishlist'), h('option', { value: 'Want to Read' }, 'To Read'),
+          h('option', { value: 'Reading' }, 'Reading'), h('option', { value: 'Finished' }, 'Finished'));
+        return h('div', { class: 'row' }, coverEl(b),
+          h('div', { class: 'grow' }, h('div', null, b.title), h('div', { class: 'note', style: 'margin:0' }, b.author),
+            shelfName === 'Finished' && b.rating ? h('div', { class: 'star' }, stars(Math.min(5, b.rating))) : null,
+            mine ? h('div', { class: 'note', style: 'margin:4px 0 0' }, mine.status === store.WISHLIST ? 'On your wishlist' : `In your library (${mine.status})`) : add));
+      })));
+    };
+    const seg = h('div', { class: 'seg' }, store.STATUSES.map(s => h('button', { class: s === shelfName ? 'on' : '', onclick: e => {
+      shelfName = s; [...seg.children].forEach(c => c.className = ''); e.currentTarget.className = 'on'; draw(); } }, `${SHORT[s]} (${m.books.filter(b => b.status === s).length})`)));
+    body.append(seg, list);
+    draw();
   });
 }
 
 function sharingSection() {
   if (!family.enabled || !fam.user) return null;
   const p = fam.prof;
-  if (!p) return [h('h2', null, 'Share my finished books'), h('div', { class: 'note' }, 'Loading...')];
+  if (!p) return [h('h2', null, 'Share my shelves'), h('div', { class: 'note' }, 'Loading...')];
   const name = h('input', { type: 'text', placeholder: 'Your name (shown to them)', value: p.name,
     onchange: e => { p.name = e.target.value.trim().slice(0, 60); saveSharing(false); } });
   const email = h('input', { type: 'email', placeholder: "Their email address" });
@@ -500,14 +523,14 @@ function sharingSection() {
     h('button', { 'aria-label': 'Remove ' + e, onclick: () => { p.sharedWith = p.sharedWith.filter(x => x !== e); saveSharing(false); drawChips(); } }, '✕'))); };
   drawChips();
   const mine = [
-    h('h2', null, 'Share my finished books'),
+    h('h2', null, 'Share my shelves'),
     h('div', { class: 'form' }, name,
-      h('label', null, h('input', { type: 'checkbox', checked: p.sharingOn, onchange: e => { p.sharingOn = e.target.checked; saveSharing(false); } }), ' Let the people below see my Finished books'),
+      h('label', null, h('input', { type: 'checkbox', checked: p.sharingOn, onchange: e => { p.sharingOn = e.target.checked; saveSharing(false); } }), ' Let the people below see my shelves'),
       h('div', { style: 'display:flex;gap:8px' }, email, h('button', { class: 'btn', onclick: () => {
         const v = email.value.trim().toLowerCase();
         if (/^\S+@\S+\.\S+$/.test(v) && !p.sharedWith.includes(v) && p.sharedWith.length < 10) { p.sharedWith.push(v); email.value = ''; drawChips(); saveSharing(false); }
       } }, 'Add'))), chips,
-    h('div', { class: 'note' }, 'They see the title, author, rating and cover of books on your Finished shelf. Your tags, notes and other shelves stay private. They must sign up with the same email address.'),
+    h('div', { class: 'note' }, 'They see the title, author, cover and rating of books on your Reading, To Read and Finished shelves, and can add any of them to their own list. Your wishlist, tags and notes stay private. To see each other\'s shelves, you each add the other\'s email, and each of you signs in with that email address.'),
     fam.msg ? h('div', { class: 'msg' }, fam.msg) : null,
   ];
   const theirs = !fam.user.emailVerified ? [
@@ -518,7 +541,7 @@ function sharingSection() {
       h('button', { class: 'btn alt', onclick: async () => { try { await family.resendVerification(); fam.msg = 'Email sent.'; } catch (e) { fam.msg = errText(e); } render(); } }, 'Resend email'))] : [
     h('h2', null, 'Shared with me'),
     fam.members.length ? h('div', { class: 'list' }, fam.members.map(m => h('button', { class: 'row', onclick: () => openMember(m) },
-      h('div', { class: 'grow' }, h('div', null, m.name), h('div', { class: 'note', style: 'margin:0' }, `${m.books.length} finished books`))))) :
+      h('div', { class: 'grow' }, h('div', null, m.name), h('div', { class: 'note', style: 'margin:0' }, `${m.books.length} books`))))) :
       h('div', { class: 'note' }, fam.busy ? 'Loading...' : 'No one has shared books with you yet.'),
     h('div', { class: 'form' }, h('button', { class: 'btn alt', onclick: loadMembers }, 'Refresh'))];
   return [mine, theirs];
