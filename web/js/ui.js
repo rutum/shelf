@@ -46,7 +46,9 @@ export function sheet(title, build) {
   const body = h('div');
   const close = () => { bg.remove(); document.body.style.overflow = ''; };
   const box = h('div', { class: 'sheet' },
-    h('header', null, h('b', null, title), h('button', { onclick: close }, 'Done')), body);
+    h('header', null, h('b', null, title)),
+    h('div', { class: 'sheet-body' }, body),
+    h('footer', null, h('button', { onclick: close }, 'Done')));
   bg.append(box);
   bg.addEventListener('click', e => { if (e.target === bg) close(); });
   document.body.append(bg);
