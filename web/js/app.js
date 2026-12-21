@@ -649,7 +649,7 @@ if (family.enabled) {
     fam.ready = true; fam.user = u; fam.msg = '';
     if (u) { localStorage.removeItem('shelf.guest'); beginSync(u); } else endSync();
     if (u) {
-      family.getProfile(u.uid).then(p => { fam.prof = p; if (tab === 'settings') render(); }).catch(e => { fam.msg = 'Could not load sharing settings: ' + errText(e); });
+      family.getProfile(u.uid).then(p => { fam.prof = p; schedulePublish(2000); if (tab === 'settings') render(); }).catch(e => { fam.msg = 'Could not load sharing settings: ' + errText(e); });
       loadMembers();
     } else { fam.prof = null; fam.members = []; pubSig = ''; }
     render();

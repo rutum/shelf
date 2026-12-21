@@ -5,10 +5,6 @@ service cloud.firestore {
     function owner(uid) { return signedIn() && request.auth.uid == uid; }
 
     function verifiedEmail() { return signedIn() && request.auth.token.email_verified == true; }
-    function sharedWithMe(uid) {
-      return verifiedEmail()
-        && request.auth.token.email in get(/databases/$(db)/documents/users/$(uid)).data.sharedWith;
-    }
 
     // One profile per person: display name plus the emails allowed to see their shelves.
     match /users/{uid} {
@@ -23,11 +19,12 @@ service cloud.firestore {
       // Shared copy of the Reading, To Read and Finished shelves. Never contains notes, tags or the wishlist.
       match /books/{bookId} {
         allow read: if owner(uid);
-        allow read: if sharedWithMe(uid);
+        allow read: if verifiedEmail() && request.auth.token.email in resource.data.sharedWith;
         allow create, update: if owner(uid)
-          && request.resource.data.keys().hasOnly(['title', 'author', 'status', 'rating', 'pageCount', 'coverURL', 'dateFinished'])
+          && request.resource.data.keys().hasOnly(['title', 'author', 'status', 'rating', 'pageCount', 'coverURL', 'dateFinished', 'sharedWith'])
           && request.resource.data.title is string && request.resource.data.title.size() <= 300
           && request.resource.data.author is string && request.resource.data.author.size() <= 200
+          && request.resource.data.sharedWith is list && request.resource.data.sharedWith.size() <= 10
           && request.resource.data.status in ['Reading', 'Want to Read', 'Finished'];
         allow delete: if owner(uid);
       }

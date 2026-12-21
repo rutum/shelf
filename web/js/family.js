@@ -64,6 +64,8 @@ const shareable = b => ({
   title: String(b.title).slice(0, 300), author: String(b.author || '').slice(0, 200), status: b.status, rating: b.rating || 0,
   pageCount: b.pageCount || 0, coverURL: b.coverURL || null, dateFinished: b.dateFinished || null,
 });
+// Each shared book also lists who may read it, so the rule needs no extra lookup.
+const withReaders = (b, readers) => ({ ...shareable(b), sharedWith: readers });
 
 /** Saves the sharing profile and mirrors the shelves (never notes, tags or the wishlist) for the people listed. */
 export async function publish(uid, profile, finished) {
@@ -77,7 +79,7 @@ export async function publish(uid, profile, finished) {
   const keep = new Set(want.map(b => b.id));
   const existing = await fsM.getDocs(col);
   const ops = [
-    ...want.map(b => ({ set: [fsM.doc(col, b.id), shareable(b)] })),
+    ...want.map(b => ({ set: [fsM.doc(col, b.id), withReaders(b, profile.sharedWith)] })),
     ...existing.docs.filter(d => !keep.has(d.id)).map(d => ({ del: d.ref })),
   ];
   for (let i = 0; i < ops.length; i += 400) {
@@ -97,7 +99,7 @@ export async function loadFamily(email) {
   return Promise.all(people.docs.map(async p => {
     const name = String(p.data().name || 'A friend');
     try {
-      const snap = await fsM.getDocs(fsM.collection(db, 'users', p.id, 'books'));
+      const snap = await fsM.getDocs(fsM.query(fsM.collection(db, 'users', p.id, 'books'), fsM.where('sharedWith', 'array-contains', email)));
       return { uid: p.id, name, books: snap.docs.map(d => ({ id: d.id, ...d.data() })) };
     } catch (e) { return { uid: p.id, name, books: [], error: 'step 2 (reading their books): ' + (e.code || e.message) }; }
   }));
