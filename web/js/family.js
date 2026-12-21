@@ -87,13 +87,19 @@ export async function publish(uid, profile, finished) {
   }
 }
 
-/** People who shared their shelves with this (verified) email. */
+/** People who shared their shelves with this (verified) email. Each person reports its own error, so one failure shows where. */
 export async function loadFamily(email) {
   const { fsM, db } = await sdk();
-  const people = await fsM.getDocs(fsM.query(fsM.collection(db, 'users'), fsM.where('sharedWith', 'array-contains', email)));
+  let people;
+  try {
+    people = await fsM.getDocs(fsM.query(fsM.collection(db, 'users'), fsM.where('sharedWith', 'array-contains', email)));
+  } catch (e) { throw new Error(`step 1 (finding lists shared with ${email}): ${e.code || e.message}`); }
   return Promise.all(people.docs.map(async p => {
-    const snap = await fsM.getDocs(fsM.collection(db, 'users', p.id, 'books'));
-    return { uid: p.id, name: String(p.data().name || 'A friend'), books: snap.docs.map(d => ({ id: d.id, ...d.data() })) };
+    const name = String(p.data().name || 'A friend');
+    try {
+      const snap = await fsM.getDocs(fsM.collection(db, 'users', p.id, 'books'));
+      return { uid: p.id, name, books: snap.docs.map(d => ({ id: d.id, ...d.data() })) };
+    } catch (e) { return { uid: p.id, name, books: [], error: 'step 2 (reading their books): ' + (e.code || e.message) }; }
   }));
 }
 

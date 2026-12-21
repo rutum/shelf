@@ -474,7 +474,7 @@ async function loadMembers() {
   if (!fam.user || !fam.user.emailVerified) return;
   fam.busy = true;
   try { fam.members = await family.loadFamily(fam.user.email.toLowerCase()); }
-  catch (e) { fam.msg = 'Could not load shared lists: ' + errText(e); }
+  catch (e) { fam.msg = 'Could not load shared lists: ' + (e.message || errText(e)); }
   fam.busy = false; if (tab === 'settings') render();
 }
 
@@ -486,7 +486,8 @@ function openMember(m) {
       clear(list);
       const books = m.books.filter(b => b.status === shelfName)
         .sort((a, b) => String(b.dateFinished || '').localeCompare(String(a.dateFinished || '')) || a.title.localeCompare(b.title));
-      if (!books.length) list.append(h('div', { class: 'empty' }, 'Nothing here yet.'));
+      if (m.error) list.append(h('div', { class: 'msg' }, 'Could not load this list. ' + m.error));
+      else if (!books.length) list.append(h('div', { class: 'empty' }, 'Nothing here yet.'));
       list.append(h('div', { class: 'list' }, books.map(b => {
         const mine = store.findBook(b.title, b.author);
         const add = h('select', { 'aria-label': 'Add to my list', onchange: e => {
@@ -541,7 +542,7 @@ function sharingSection() {
       h('button', { class: 'btn alt', onclick: async () => { try { await family.resendVerification(); fam.msg = 'Email sent.'; } catch (e) { fam.msg = errText(e); } render(); } }, 'Resend email'))] : [
     h('h2', null, 'Shared with me'),
     fam.members.length ? h('div', { class: 'list' }, fam.members.map(m => h('button', { class: 'row', onclick: () => openMember(m) },
-      h('div', { class: 'grow' }, h('div', null, m.name), h('div', { class: 'note', style: 'margin:0' }, `${m.books.length} books`))))) :
+      h('div', { class: 'grow' }, h('div', null, m.name), h('div', { class: 'note', style: 'margin:0' }, m.error ? 'Could not load' : `${m.books.length} books`))))) :
       h('div', { class: 'note' }, fam.busy ? 'Loading...' : 'No one has shared books with you yet.'),
     h('div', { class: 'form' }, h('button', { class: 'btn alt', onclick: loadMembers }, 'Refresh'))];
   return [mine, theirs];
