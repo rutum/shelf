@@ -6,7 +6,7 @@ import * as gdrive from './gdrive.js';
 
 const root = document.getElementById('app');
 const tabsEl = document.getElementById('tabs');
-const TABS = [['library', 'Library', '📚'], ['stats', 'Stats', '📊'], ['settings', 'Settings', '⚙️']];
+const TABS = [['library', 'Library', '📚'], ['friends', 'Friends', '👥'], ['stats', 'Stats', '📊'], ['settings', 'Settings', '⚙️']];
 const SHORT = { 'Reading': 'Reading', 'Want to Read': 'To Read', 'Finished': 'Finished', 'Wishlist': 'Wishlist' };
 
 // Appends to the page; flattens arrays and skips null/false so conditional sections never print as text.
@@ -16,7 +16,7 @@ const add = (...kids) => target.append(...kids.flat(Infinity).filter(k => k != n
 let tab = 'library', shelf = 'Reading', query = '', tagFilter = null;
 const fam = { user: null, msg: '', prof: null, members: [], busy: false };
 
-function go(t) { tab = t; render(); }
+function go(t) { tab = t; render(); if (t === 'friends') loadMembers(); }
 
 function renderTabs() {
   clear(tabsEl);
@@ -39,7 +39,7 @@ function render() {
   tabsEl.style.display = '';
   renderTabs();
   clear(root);
-  ({ library: renderLibrary, stats: renderStats, settings: renderSettings })[tab]();
+  ({ library: renderLibrary, friends: renderFriends, stats: renderStats, settings: renderSettings })[tab]();
   window.scrollTo(0, 0);
 }
 
@@ -480,41 +480,69 @@ async function loadMembers() {
   fam.busy = true;
   try { fam.members = await family.loadFamily(fam.user.email.toLowerCase()); }
   catch (e) { fam.msg = 'Could not load shared lists: ' + (e.message || errText(e)); }
-  fam.busy = false; if (tab === 'settings') render();
+  fam.busy = false; if (tab === 'settings' || tab === 'friends') render();
 }
 
-function openMember(m) {
-  sheet(m.name, body => {
-    let shelfName = 'Reading';
-    const list = h('div');
-    const draw = () => {
-      clear(list);
-      const books = m.books.filter(b => b.status === shelfName)
-        .sort((a, b) => String(b.dateFinished || '').localeCompare(String(a.dateFinished || '')) || a.title.localeCompare(b.title));
-      if (m.error) list.append(h('div', { class: 'msg' }, 'Could not load this list. ' + m.error));
-      else if (!books.length) list.append(h('div', { class: 'empty' }, 'Nothing here yet.'));
-      list.append(h('div', { class: 'list' }, books.map(b => {
-        const mine = store.findBook(b.title, b.author);
-        const add = h('select', { 'aria-label': 'Add to my list', onchange: e => {
-          const status = e.target.value;
-          if (!status) return;
-          store.addBook({ title: b.title, author: b.author || '', status, pageCount: b.pageCount || 0, coverURL: b.coverURL || null, tags: [],
-            recommendedBy: status === store.WISHLIST ? m.name : '', rating: 0, dateFinished: status === 'Finished' ? new Date().toISOString().slice(0, 10) : null });
-          draw();
-        } }, h('option', { value: '' }, 'Add to my list...'),
-          h('option', { value: store.WISHLIST }, 'Wishlist'), h('option', { value: 'Want to Read' }, 'To Read'),
-          h('option', { value: 'Reading' }, 'Reading'), h('option', { value: 'Finished' }, 'Finished'));
-        return h('div', { class: 'row' }, coverEl(b),
-          h('div', { class: 'grow' }, h('div', null, b.title), h('div', { class: 'note', style: 'margin:0' }, b.author),
-            shelfName === 'Finished' && b.rating ? h('div', { class: 'star' }, stars(Math.min(5, b.rating))) : null,
-            mine ? h('div', { class: 'note', style: 'margin:4px 0 0' }, mine.status === store.WISHLIST ? 'On your wishlist' : `In your library (${mine.status})`) : add));
-      })));
-    };
-    const seg = h('div', { class: 'seg' }, store.STATUSES.map(s => h('button', { class: s === shelfName ? 'on' : '', onclick: e => {
-      shelfName = s; [...seg.children].forEach(c => c.className = ''); e.currentTarget.className = 'on'; draw(); } }, `${SHORT[s]} (${m.books.filter(b => b.status === s).length})`)));
-    body.append(seg, list);
-    draw();
-  });
+let friendShelf = 'Reading', friendPick = null;
+
+/** One friend's shelves, shown inline: a shelf switcher and their books, each with an "Add to my list" menu. */
+function friendShelves(m) {
+  const list = h('div');
+  const draw = () => {
+    clear(list);
+    const books = m.books.filter(b => b.status === friendShelf)
+      .sort((a, b) => String(b.dateFinished || '').localeCompare(String(a.dateFinished || '')) || a.title.localeCompare(b.title));
+    if (m.error) list.append(h('div', { class: 'msg' }, 'Could not load this list. ' + m.error));
+    else if (!books.length) list.append(h('div', { class: 'empty' }, 'Nothing here yet.'));
+    list.append(h('div', { class: 'list' }, books.map(b => {
+      const mine = store.findBook(b.title, b.author);
+      const add = h('select', { 'aria-label': 'Add to my list', onchange: e => {
+        const status = e.target.value;
+        if (!status) return;
+        store.addBook({ title: b.title, author: b.author || '', status, pageCount: b.pageCount || 0, coverURL: b.coverURL || null, tags: [],
+          recommendedBy: status === store.WISHLIST ? m.name : '', rating: 0, dateFinished: status === 'Finished' ? new Date().toISOString().slice(0, 10) : null });
+        draw();
+      } }, h('option', { value: '' }, 'Add to my list...'),
+        h('option', { value: store.WISHLIST }, 'Wishlist'), h('option', { value: 'Want to Read' }, 'To Read'),
+        h('option', { value: 'Reading' }, 'Reading'), h('option', { value: 'Finished' }, 'Finished'));
+      return h('div', { class: 'row' }, coverEl(b),
+        h('div', { class: 'grow' }, h('div', null, b.title), h('div', { class: 'note', style: 'margin:0' }, b.author),
+          friendShelf === 'Finished' && b.rating ? h('div', { class: 'star' }, stars(Math.min(5, b.rating))) : null,
+          mine ? h('div', { class: 'note', style: 'margin:4px 0 0' }, mine.status === store.WISHLIST ? 'On your wishlist' : `In your library (${mine.status})`) : add));
+    })));
+  };
+  const seg = h('div', { class: 'seg' }, store.STATUSES.map(s => h('button', { class: s === friendShelf ? 'on' : '', onclick: e => {
+    friendShelf = s; [...seg.children].forEach(c => c.className = ''); e.currentTarget.className = 'on'; draw(); } }, `${SHORT[s]} (${m.books.filter(b => b.status === s).length})`)));
+  draw();
+  return [seg, list];
+}
+
+function renderFriends() {
+  add(h('h1', null, 'Friends'));
+  if (!family.enabled || !fam.user) {
+    add(h('div', { class: 'note' }, 'Sign in to see the shelves your friends share with you.'),
+      h('div', { class: 'form' }, h('button', { class: 'btn', onclick: () => { localStorage.removeItem('shelf.guest'); render(); } }, 'Sign in')));
+    return;
+  }
+  if (!fam.user.emailVerified) {
+    add(h('div', { class: 'msg' }, `To see lists shared with you, check ${fam.user.email} for a verification email, tap the link, then press the button below.`),
+      h('div', { class: 'form' },
+        h('button', { class: 'btn', onclick: async () => { try { fam.user = await family.refreshUser(); fam.msg = ''; } catch (e) { fam.msg = errText(e); } render(); if (fam.user && fam.user.emailVerified) loadMembers(); } }, 'I have verified my email'),
+        h('button', { class: 'btn alt', onclick: async () => { try { await family.resendVerification(); fam.msg = 'Email sent.'; } catch (e) { fam.msg = errText(e); } render(); } }, 'Resend email')),
+      fam.msg ? h('div', { class: 'msg' }, fam.msg) : null);
+    return;
+  }
+  if (fam.msg) add(h('div', { class: 'msg' }, fam.msg));
+  if (!fam.members.length) {
+    add(h('div', { class: 'empty' }, fam.busy ? 'Loading...' : 'No one has shared their shelves with you yet. Ask a friend to add your email under Settings, Share my shelves.'),
+      h('div', { class: 'form' }, h('button', { class: 'btn alt', onclick: loadMembers }, 'Refresh')));
+    return;
+  }
+  const m = fam.members.find(x => x.uid === friendPick) || fam.members[0];
+  friendPick = m.uid;
+  add(h('div', { class: 'tagrow' }, fam.members.map(x => h('button', { class: 'tagchip' + (x.uid === m.uid ? ' on' : ''), onclick: () => { friendPick = x.uid; render(); } }, x.name))),
+    friendShelves(m),
+    h('div', { class: 'form' }, h('button', { class: 'btn alt', onclick: loadMembers }, fam.busy ? 'Refreshing...' : 'Refresh')));
 }
 
 function sharingSection() {
@@ -539,18 +567,7 @@ function sharingSection() {
     h('div', { class: 'note' }, 'They see the title, author, cover and rating of books on your Reading, To Read and Finished shelves, and can add any of them to their own list. Your wishlist, tags and notes stay private. To see each other\'s shelves, you each add the other\'s email, and each of you signs in with that email address.'),
     fam.msg ? h('div', { class: 'msg' }, fam.msg) : null,
   ];
-  const theirs = !fam.user.emailVerified ? [
-    h('h2', null, 'Shared with me'),
-    h('div', { class: 'msg' }, `To see lists shared with you, check ${fam.user.email} for a verification email, tap the link, then press the button below.`),
-    h('div', { class: 'form' },
-      h('button', { class: 'btn', onclick: async () => { try { fam.user = await family.refreshUser(); fam.msg = ''; } catch (e) { fam.msg = errText(e); } render(); if (fam.user && fam.user.emailVerified) loadMembers(); } }, 'I have verified my email'),
-      h('button', { class: 'btn alt', onclick: async () => { try { await family.resendVerification(); fam.msg = 'Email sent.'; } catch (e) { fam.msg = errText(e); } render(); } }, 'Resend email'))] : [
-    h('h2', null, 'Shared with me'),
-    fam.members.length ? h('div', { class: 'list' }, fam.members.map(m => h('button', { class: 'row', onclick: () => openMember(m) },
-      h('div', { class: 'grow' }, h('div', null, m.name), h('div', { class: 'note', style: 'margin:0' }, m.error ? 'Could not load' : `${m.books.length} books`))))) :
-      h('div', { class: 'note' }, fam.busy ? 'Loading...' : 'No one has shared books with you yet.'),
-    h('div', { class: 'form' }, h('button', { class: 'btn alt', onclick: loadMembers }, 'Refresh'))];
-  return [mine, theirs];
+  return mine;
 }
 
 /* ---------- Settings ---------- */
