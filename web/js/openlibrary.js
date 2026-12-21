@@ -79,3 +79,48 @@ export async function lookupCover(title, author) {
   const t = norm(title);
   return results.find(r => r.coverURL && norm(r.title) === t) || results.find(r => r.coverURL) || null;
 }
+
+/* ---- Book summaries (fetched when a book is opened, cached on this device only) ---- */
+
+const SUM_KEY = 'shelf.summaries.v1';
+const sumCache = (() => { try { return JSON.parse(localStorage.getItem(SUM_KEY)) || {}; } catch { return {}; } })();
+const misses = new Set();
+
+/** Turns publisher HTML into plain text without ever inserting it into the page. */
+function plain(html) {
+  const doc = new DOMParser().parseFromString(String(html || ''), 'text/html');
+  doc.querySelectorAll('br,p,li').forEach(n => n.after('\n'));
+  return (doc.body.textContent || '').replace(/[ \t]+/g, ' ').replace(/\n\s*\n\s*/g, '\n\n').trim().slice(0, 1500);
+}
+
+export const cachedSummary = id => sumCache[id] || '';
+
+/** Returns a plain-text summary for the book, or '' if none was found. Cached by book id. */
+export async function lookupSummary(id, title, author) {
+  if (sumCache[id]) return sumCache[id];
+  if (misses.has(id)) return '';
+  const t = norm(title);
+  let text = '';
+  try {
+    const res = await fetch('https://itunes.apple.com/search?' + new URLSearchParams({ term: `${title} ${author}`, entity: 'ebook', limit: '8' }));
+    if (res.ok) {
+      const rs = ((await res.json()).results || []).filter(d => d.description);
+      const hit = rs.find(d => norm(d.trackName) === t) || rs.find(d => norm(d.trackName).includes(t) || t.includes(norm(d.trackName)));
+      if (hit) text = plain(hit.description);
+    }
+  } catch { /* try the next source */ }
+  if (!text) {
+    try {
+      const res = await fetch('https://openlibrary.org/search.json?' + new URLSearchParams({ q: `${title} ${author}`, limit: '3', fields: 'key,title' }));
+      const docs = res.ok ? ((await res.json()).docs || []) : [];
+      const d = docs.find(x => norm(x.title) === t) || docs[0];
+      if (d && /^\/works\/OL\d+W$/.test(d.key)) {
+        const w = await fetch('https://openlibrary.org' + d.key + '.json');
+        if (w.ok) { const j = await w.json(); text = plain(typeof j.description === 'string' ? j.description : (j.description && j.description.value) || ''); }
+      }
+    } catch { /* no summary */ }
+  }
+  if (text) { sumCache[id] = text; try { localStorage.setItem(SUM_KEY, JSON.stringify(sumCache)); } catch { /* storage full */ } }
+  else misses.add(id);
+  return text;
+}

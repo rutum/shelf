@@ -1,6 +1,6 @@
 import { h, clear, coverEl, stars, sheet, safeCover } from './ui.js';
 import * as store from './store.js';
-import { searchBooks, lookupCover } from './openlibrary.js';
+import { searchBooks, lookupCover, lookupSummary, cachedSummary } from './openlibrary.js';
 import * as family from './family.js';
 import * as gdrive from './gdrive.js';
 
@@ -295,6 +295,15 @@ function shareOnWhatsApp(b) {
   window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank', 'noopener');
 }
 
+/** Book summary, looked up when the book is opened. Shown as plain text only. */
+function summaryBox(b) {
+  const box = h('div', { class: 'note', style: 'margin:12px 0;white-space:pre-line;line-height:1.45;color:inherit' });
+  const cached = cachedSummary(b.id);
+  box.textContent = cached || 'Looking for a summary...';
+  if (!cached) lookupSummary(b.id, b.title, b.author).then(t => { box.textContent = t || 'No summary found for this book.'; }).catch(() => { box.textContent = 'No summary found for this book.'; });
+  return box;
+}
+
 function openDetail(id) {
   sheet('Book', (body, close) => {
     const draw = () => {
@@ -305,6 +314,7 @@ function openDetail(id) {
       body.append(
         h('div', { class: 'top' }, coverEl(b), h('div', null, h('h1', { style: 'margin:0 0 6px;font-size:20px' }, b.title),
           h('div', { class: 'note', style: 'margin:0' }, b.author), b.pageCount ? h('div', { class: 'note', style: 'margin:6px 0 0' }, `${b.pageCount} pages`) : null)),
+        summaryBox(b),
         h('div', { class: 'form' },
           field('Shelf', statusSelect(b.status, v => { store.setStatus(id, v); draw(); })),
           b.status === 'Finished' ? field('Finished on', h('input', { type: 'date', value: b.dateFinished || '', onchange: e => store.updateBook(id, { dateFinished: e.target.value || null }) })) : null,
@@ -335,6 +345,7 @@ function openWish(id) {
     body.append(
       h('div', { class: 'top' }, coverEl(b), h('div', null, h('h1', { style: 'margin:0 0 6px;font-size:20px' }, b.title),
         h('div', { class: 'note', style: 'margin:0' }, b.author), b.pageCount ? h('div', { class: 'note', style: 'margin:6px 0 0' }, `${b.pageCount} pages`) : null)),
+      summaryBox(b),
       h('div', { class: 'form' },
         field('Recommended by', h('input', { type: 'text', value: b.recommendedBy || '', onchange: e => store.updateBook(id, { recommendedBy: e.target.value.trim() }) })),
         field('Tags', tagEditor(b)),
