@@ -1,3 +1,0 @@
-# Serve the web app from the web/ folder. No build step: it is plain static files.
-[build]
-  publish = "web"

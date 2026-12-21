@@ -181,27 +181,6 @@ function coverLinkField(current, onValid) {
   return field('Cover image link (optional)', h('div', null, input, note));
 }
 
-/** Shrinks a photo to a JPEG (max 1280px) and returns base64 without the prefix. */
-async function photoToBase64(file) {
-  const bmp = await createImageBitmap(file);
-  const k = Math.min(1, 1280 / Math.max(bmp.width, bmp.height));
-  const c = document.createElement('canvas');
-  c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
-  c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
-  return c.toDataURL('image/jpeg', 0.8).split(',')[1];
-}
-
-async function identifyPhoto(file) {
-  const token = await family.idToken();
-  if (!token) throw new Error('Sign in to use photo recognition.');
-  const res = await fetch('/.netlify/functions/identify', {
-    method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token },
-    body: JSON.stringify({ image: await photoToBase64(file) }) });
-  const j = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(res.status === 401 ? 'Photo recognition is not enabled for this account.' : (j.error || 'Photo recognition failed.'));
-  return j.books || [];
-}
-
 function openAdd(opts = {}) {
   const wish = !!opts.wishlist;
   sheet(wish ? 'Add to Wishlist' : 'Add Book', (body, close) => {
@@ -252,40 +231,8 @@ function openAdd(opts = {}) {
         h('div', { class: 'grow' }, h('div', null, r.title), h('div', { class: 'note', style: 'margin:0' }, r.author))));
     };
     q.addEventListener('keydown', e => { if (e.key === 'Enter') search(); });
-    const pick = async (r) => {
-      title.value = r.title; author.value = r.author; pages.value = '';
-      clear(results); results.style.display = 'none';
-      status.textContent = 'Looking up cover...';
-      q.value = (r.title + ' ' + r.author).trim();
-      try {
-        const found = await searchBooks(q.value);
-        const m = found[0];
-        if (m) { Object.assign(d, { coverURL: m.coverURL, pageCount: m.pageCount }); pages.value = m.pageCount || ''; }
-        status.textContent = m ? 'Filled in from the photo and catalog. Check the details.' : 'Filled in from the photo. No catalog match for the cover.';
-      } catch { status.textContent = 'Filled in from the photo.'; }
-    };
-    const photoIn = h('input', { type: 'file', accept: 'image/*', style: 'display:none', onchange: async e => {
-      const file = e.target.files[0]; e.target.value = '';
-      if (!file) return;
-      status.textContent = 'Reading the photo...';
-      try {
-        const books = await identifyPhoto(file);
-        if (!books.length) { status.textContent = 'No book found in the photo. Try a closer, brighter shot of the cover.'; return; }
-        status.textContent = books.length > 1 ? 'Tap a book to fill in the form.' : '';
-        clear(results); results.style.display = '';
-        if (wish && books.length > 1) results.append(h('button', { class: 'row', onclick: () => {
-          let n = 0;
-          for (const b of books) if (!store.findBook(b.title, b.author)) { const nb = store.addBook({ title: b.title, author: b.author, status: store.WISHLIST, tags: [], pageCount: 0, coverURL: null, rating: 0, dateFinished: null }); fetchCover(nb); n++; }
-          close(); alert(`Added ${n} to your wishlist.`);
-        } }, h('div', { class: 'grow' }, `Add all ${books.length} to Wishlist`)));
-        for (const b of books) results.append(h('button', { class: 'row', onclick: () => pick(b) },
-          h('div', { class: 'grow' }, h('div', null, b.title), h('div', { class: 'note', style: 'margin:0' }, b.author))));
-        if (books.length === 1) pick(books[0]);
-      } catch (err) { status.textContent = err.message; }
-    } });
     drawExtra();
-    body.append(h('div', { class: 'form' }, h('div', null, q, h('button', { class: 'btn alt', style: 'margin-top:8px', onclick: search }, 'Search'),
-      family.enabled ? h('button', { class: 'btn alt', style: 'margin:8px 0 0 8px', onclick: () => photoIn.click() }, 'Scan a photo') : null, photoIn), status, results,
+    body.append(h('div', { class: 'form' }, h('div', null, q, h('button', { class: 'btn alt', style: 'margin-top:8px', onclick: search }, 'Search')), status, results,
       field('Amazon link (optional)', h('div', null, amazonIn, amazonNote)),
       field('Title', title), field('Author', author), field('Pages', pages),
       coverLinkField('', v => { d.coverLink = v; }),

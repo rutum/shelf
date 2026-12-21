@@ -45,9 +45,3 @@ Saves one file, `Shelf-Backup.json`, to the user's own Google Drive. The app ask
 5. Paste the client ID into `js/google-config.js` and push. Settings then shows **Back up to Google Drive** and **Restore from Google Drive**, and the Library shows a reminder when the last backup is over 7 days old.
 Google shows an "unverified app" notice in Testing mode. Tap Continue. The sign-in popup needs a tap each time, so backups are one tap, not silent.
 
-## Photo recognition (optional)
-
-The "Scan a photo" button calls a Netlify Function (`netlify/functions/identify.mjs`) that asks Google Gemini to read book covers in a photo. Set these in Netlify > Site configuration > Environment variables, then redeploy:
-
-- `GEMINI_API_KEY`: a Google AI Studio API key (aistudio.google.com/apikey; never commit it). Optional `GEMINI_MODEL` (default `gemini-2.5-pro`).
-- `ALLOWED_EMAILS`: comma separated emails allowed to use it (must be verified Firebase accounts). Empty means nobody.

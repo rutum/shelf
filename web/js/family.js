@@ -126,9 +126,3 @@ export async function saveProfile(uid, profile) {
   const { fsM, db } = await sdk();
   await fsM.setDoc(fsM.doc(db, 'users', uid), profileDoc(profile), { merge: true });
 }
-
-/** Firebase ID token for the signed-in user, sent to the photo-recognition function. */
-export async function idToken() {
-  const { auth } = await sdk();
-  return auth.currentUser ? auth.currentUser.getIdToken() : null;
-}
