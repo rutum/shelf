@@ -297,7 +297,7 @@ function shareOnWhatsApp(b) {
 
 /** Book summary, looked up when the book is opened. Shown as plain text only. */
 function summaryBox(b) {
-  const box = h('div', { class: 'note', style: 'margin:12px 0;white-space:pre-line;line-height:1.45;color:inherit' });
+  const box = h('div', { class: 'note', style: 'margin:12px 16px;padding:12px 14px;background:var(--card);border-radius:12px;white-space:pre-line;line-height:1.5;font-size:15px;color:var(--text)' });
   const cached = cachedSummary(b.id);
   box.textContent = cached || 'Looking for a summary...';
   if (!cached) lookupSummary(b.id, b.title, b.author).then(t => { box.textContent = t || 'No summary found for this book.'; }).catch(() => { box.textContent = 'No summary found for this book.'; });
