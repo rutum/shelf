@@ -287,16 +287,39 @@ function tagEditor(b) {
   return h('div', null, chips, input, list);
 }
 
-/** Opens WhatsApp with a ready message. The person picks who gets it inside WhatsApp. Notes are never included. */
-function shareOnWhatsApp(b) {
+const coverFiles = new Map();
+/** Downloads the cover ahead of time, so Share opens instantly (phones only allow sharing right after a tap). */
+function coverFile(b) {
+  const url = safeCover(b.coverURL);
+  if (!url) return Promise.resolve(null);
+  if (!coverFiles.has(url)) coverFiles.set(url, fetch(url).then(async res => {
+    const blob = await res.blob();
+    if (!res.ok || !/^image\//.test(blob.type)) return null;
+    return new File([blob], 'cover.' + blob.type.split('/')[1].replace('jpeg', 'jpg'), { type: blob.type });
+  }).catch(() => null));   // a cover host that blocks downloads: share the text without the image
+  return coverFiles.get(url);
+}
+
+/** Opens the phone's share sheet (WhatsApp, Mail, Messages...) with the cover and a short message. Notes are never included. */
+async function shareBook(b) {
   const rated = b.status === 'Finished' && b.rating > 0 ? ` I rated it ${b.rating}/5.` : '';
   const link = 'https://www.amazon.com/s?k=' + encodeURIComponent(`${b.title} ${b.author}`.trim());
-  const text = `📚 I recommend "${b.title}"${b.author ? ' by ' + b.author : ''}.${rated}\n${link}`;
-  window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank', 'noopener');
+  const blurb = cachedSummary(b.id).split('\n')[0].slice(0, 300);
+  const text = `📚 I recommend "${b.title}"${b.author ? ' by ' + b.author : ''}.${rated}${blurb ? '\n\n' + blurb : ''}\n\n${link}`;
+  const data = { title: b.title, text };
+  const file = await coverFile(b);
+  if (file && navigator.canShare && navigator.canShare({ files: [file] })) data.files = [file];
+  if (navigator.share) {
+    try { await navigator.share(data); } catch (e) { if (e && e.name !== 'AbortError') alert('Could not open sharing: ' + e.message); }
+    return;
+  }
+  try { await navigator.clipboard.writeText(text); alert('Sharing is not available in this browser. The message was copied, so you can paste it anywhere.'); }
+  catch { prompt('Copy this message:', text); }
 }
 
 /** Book summary, looked up when the book is opened. Shown as plain text only. */
 function summaryBox(b) {
+  coverFile(b);
   const box = h('div', { class: 'note', style: 'margin:12px 16px;padding:12px 14px;background:var(--card);border-radius:12px;white-space:pre-line;line-height:1.5;font-size:15px;color:var(--text)' });
   const cached = cachedSummary(b.id);
   box.textContent = cached || 'Looking for a summary...';
@@ -325,7 +348,7 @@ function openDetail(id) {
           b.status === 'Finished' ? field('Rating', starPicker(b.rating, v => store.updateBook(id, { rating: v }))) : null,
           field('Tags', tagEditor(b)),
           field('Notes (private, never shared)', h('textarea', { oninput: e => store.updateBook(id, { notes: e.target.value }) }, b.notes)),
-          h('button', { class: 'btn', onclick: () => shareOnWhatsApp(b) }, 'Share on WhatsApp'),
+          h('button', { class: 'btn', onclick: () => shareBook(b) }, 'Share'),
           !b.coverURL ? h('button', { class: 'btn alt', onclick: async () => { await fetchCover(b); draw(); } }, 'Find cover') : null,
           coverLinkField(b.coverURL, v => { store.updateBook(id, { coverURL: v }); }),
           h('button', { class: 'btn danger', onclick: () => { if (confirm('Delete this book?')) { store.deleteBook(id); close(); } } }, 'Delete book')));
@@ -352,7 +375,7 @@ function openWish(id) {
         field('Note', h('textarea', { oninput: e => store.updateBook(id, { notes: e.target.value }) }, b.notes)),
         !b.coverURL ? h('button', { class: 'btn alt', onclick: async () => { await fetchCover(b); close(); openWish(id); } }, 'Find cover') : null,
         coverLinkField(b.coverURL, v => { store.updateBook(id, { coverURL: v }); }),
-        h('button', { class: 'btn alt', onclick: () => shareOnWhatsApp(b) }, 'Share on WhatsApp'),
+        h('button', { class: 'btn alt', onclick: () => shareBook(b) }, 'Share'),
         h('button', { class: 'btn', onclick: () => move('Want to Read') }, 'Move to Want to Read'),
         h('button', { class: 'btn alt', onclick: () => move('Reading') }, 'Start reading now'),
         h('button', { class: 'btn danger', onclick: () => { if (confirm('Remove from wishlist?')) { store.deleteBook(id); close(); } } }, 'Remove from wishlist')));
