@@ -1,6 +1,6 @@
 # Shelf (web)
 
-Track books you have read and want to read. Works offline in the browser; optional family sharing through Firebase (free Spark plan).
+Track books you have read and want to read. Works offline in the browser; optional sign-in and sync through Firebase (free Spark plan).
 
 ## Run locally
     python3 -m http.server 8080 --bind 127.0.0.1

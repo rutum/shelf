@@ -1,5 +1,4 @@
-// Family sharing on Firebase (Auth + Firestore). Loaded only when firebase-config.js is filled in.
-// Shared data: title, author, shelf, rating, progress, cover. Notes are never uploaded.
+// Sign-in and private sync on Firebase (Auth + Firestore). Loaded only when firebase-config.js is filled in.
 import { firebaseConfig } from './firebase-config.js';
 
 export const enabled = Boolean(firebaseConfig.apiKey && firebaseConfig.projectId);
@@ -50,45 +49,18 @@ export async function refreshUser() {
   return auth.currentUser;
 }
 
-const profileDoc = p => ({
-  name: String(p.name || '').slice(0, 60), sharedWith: p.sharedWith || [], sharingOn: !!p.sharingOn,
-  profileUpdatedAt: p.updatedAt || 0, updatedAt: Date.now(),
-});
-
-const shareable = b => ({
-  title: String(b.title).slice(0, 300), author: String(b.author || '').slice(0, 200), status: b.status,
-  rating: b.rating || 0, pageCount: b.pageCount || 0, currentPage: b.currentPage || 0,
-  coverURL: b.coverURL || null, dateFinished: b.dateFinished || null,
-});
-
-/** Mirrors the library (without notes) to the signed-in user's own Firestore area. */
-export async function publish(profile, books) {
-  const { fsM, auth, db } = await sdk();
-  const uid = auth.currentUser.uid;
-  await fsM.setDoc(fsM.doc(db, 'users', uid), profileDoc(profile), { merge: true });
-  const col = fsM.collection(db, 'users', uid, 'books');
-  const existing = await fsM.getDocs(col);
-  const keep = new Set(books.map(b => b.id));
-  const ops = [
-    ...books.map(b => ({ set: [fsM.doc(col, b.id), shareable(b)] })),
-    ...existing.docs.filter(d => !keep.has(d.id)).map(d => ({ del: d.ref })),
-  ];
-  for (let i = 0; i < ops.length; i += 400) {
+/** Family sharing was removed: delete any shared copy and profile once per device. */
+export async function removeSharedCopy(uid) {
+  if (localStorage.getItem('shelf.sharedCleaned')) return;
+  const { fsM, db } = await sdk();
+  const snap = await fsM.getDocs(fsM.collection(db, 'users', uid, 'books'));
+  for (let i = 0; i < snap.docs.length; i += 400) {
     const batch = fsM.writeBatch(db);
-    for (const op of ops.slice(i, i + 400)) op.set ? batch.set(...op.set) : batch.delete(op.del);
+    snap.docs.slice(i, i + 400).forEach(d => batch.delete(d.ref));
     await batch.commit();
   }
-}
-
-/** Lists people who have shared their library with this (verified) email, with their books. */
-export async function loadFamily(email) {
-  const { fsM, db } = await sdk();
-  const people = await fsM.getDocs(fsM.query(fsM.collection(db, 'users'),
-    fsM.where('sharedWith', 'array-contains', email)));
-  return Promise.all(people.docs.map(async p => {
-    const snap = await fsM.getDocs(fsM.collection(db, 'users', p.id, 'books'));
-    return { uid: p.id, name: String(p.data().name || 'Family member'), books: snap.docs.map(d => ({ id: d.id, ...d.data() })) };
-  }));
+  await fsM.deleteDoc(fsM.doc(db, 'users', uid));
+  localStorage.setItem('shelf.sharedCleaned', '1');
 }
 
 /* ---------- Sync of the user's own library (private, includes notes) ---------- */
@@ -96,14 +68,12 @@ export async function loadFamily(email) {
 let unsubs = [];
 export function stopSync() { unsubs.forEach(f => f()); unsubs = []; }
 
-/** Live-listens to this user's library and profile. Handlers: onBooks(docs), onProfile(data|null), onError(e). */
+/** Live-listens to this user's library. Handlers: onBooks(docs), onError(e). */
 export async function startSync(uid, h) {
   const { fsM, db } = await sdk();
   stopSync();
   unsubs.push(fsM.onSnapshot(fsM.collection(db, 'users', uid, 'library'),
     snap => h.onBooks(snap.docs.map(d => ({ id: d.id, ...d.data() }))), h.onError));
-  unsubs.push(fsM.onSnapshot(fsM.doc(db, 'users', uid),
-    snap => h.onProfile(snap.exists() ? snap.data() : null), h.onError));
 }
 
 const libraryDoc = b => ({
@@ -122,7 +92,3 @@ export async function pushBooks(uid, books) {
   }
 }
 
-export async function saveProfile(uid, profile) {
-  const { fsM, db } = await sdk();
-  await fsM.setDoc(fsM.doc(db, 'users', uid), profileDoc(profile), { merge: true });
-}

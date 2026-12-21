@@ -3,21 +3,15 @@ service cloud.firestore {
   match /databases/{db}/documents {
     function signedIn() { return request.auth != null; }
     function owner(uid) { return signedIn() && request.auth.uid == uid; }
-    function verifiedEmail() { return signedIn() && request.auth.token.email_verified == true; }
-    function sharedWithMe(uid) {
-      return verifiedEmail()
-        && request.auth.token.email in get(/databases/$(db)/documents/users/$(uid)).data.sharedWith;
-    }
 
-    // One profile per person: display name plus the emails allowed to see their list.
+    // Family sharing was removed. These old paths allow only the owner to read or delete, so the
+    // app can clear what was shared before and nobody else can read it.
     match /users/{uid} {
-      allow read: if owner(uid);
-      allow read: if verifiedEmail() && request.auth.token.email in resource.data.sharedWith;
-      allow create, update: if owner(uid)
-        && request.resource.data.keys().hasOnly(['name', 'sharedWith', 'sharingOn', 'profileUpdatedAt', 'updatedAt'])
-        && request.resource.data.name is string && request.resource.data.name.size() <= 60
-        && request.resource.data.sharedWith is list && request.resource.data.sharedWith.size() <= 10;
-      allow delete: if owner(uid);
+      allow read, delete: if owner(uid);
+
+      match /books/{bookId} {
+        allow read, delete: if owner(uid);
+      }
 
       // The user's own full library (includes notes). Only the owner can ever read or write it.
       match /library/{bookId} {
@@ -33,18 +27,6 @@ service cloud.firestore {
           && request.resource.data.status in ['Reading', 'Want to Read', 'Finished', 'Wishlist']
           && request.resource.data.updatedAt is number
           && request.resource.data.deleted is bool;
-        allow delete: if owner(uid);
-      }
-
-      // Shared copy of the library for family. Notes are never stored here.
-      match /books/{bookId} {
-        allow read: if owner(uid);
-        allow read: if sharedWithMe(uid);
-        allow create, update: if owner(uid)
-          && request.resource.data.keys().hasOnly(['title', 'author', 'status', 'rating', 'pageCount', 'currentPage', 'coverURL', 'dateFinished'])
-          && request.resource.data.title is string && request.resource.data.title.size() <= 300
-          && request.resource.data.author is string && request.resource.data.author.size() <= 200
-          && request.resource.data.status in ['Reading', 'Want to Read', 'Finished'];
         allow delete: if owner(uid);
       }
     }

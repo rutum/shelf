@@ -14,13 +14,7 @@ let target = root;
 const add = (...kids) => target.append(...kids.flat(Infinity).filter(k => k != null && k !== false));
 
 let tab = 'library', shelf = 'Reading', query = '', tagFilter = null;
-const fam = { user: null, members: [], msg: '', busy: false };
-const prof = (() => {
-  try { return { name: '', sharedWith: [], sharingOn: false, updatedAt: 0, ...JSON.parse(localStorage.getItem('shelf.family')) }; }
-  catch { return { name: '', sharedWith: [], sharingOn: false, updatedAt: 0 }; }
-})();
-const storeProf = () => localStorage.setItem('shelf.family', JSON.stringify(prof));
-const saveProf = () => { prof.updatedAt = Date.now(); storeProf(); scheduleProfilePush(); };
+const fam = { user: null, msg: '' };
 
 function go(t) { tab = t; render(); }
 
@@ -320,8 +314,6 @@ function openDetail(id) {
               onchange: e => store.updateBook(id, { currentPage: Number(e.target.value) }) }), page)) : null,
           b.status === 'Finished' ? field('Rating', starPicker(b.rating, v => store.updateBook(id, { rating: v }))) : null,
           field('Tags', tagEditor(b)),
-          family.enabled && fam.user ? h('div', null, h('label', null, h('input', { type: 'checkbox', checked: !!b.shared, onchange: e => { store.updateBook(id, { shared: e.target.checked }); draw(); } }), ' Share this book with family'),
-            b.shared && (!prof.sharingOn || !prof.sharedWith.length) ? h('div', { class: 'note', style: 'margin:4px 0 0' }, 'No one can see it yet. In Settings, under Family sharing, turn on sharing and add family emails.') : null) : null,
           field('Notes (private, never shared)', h('textarea', { oninput: e => store.updateBook(id, { notes: e.target.value }) }, b.notes)),
           h('button', { class: 'btn', onclick: () => shareOnWhatsApp(b) }, 'Share on WhatsApp'),
           !b.coverURL ? h('button', { class: 'btn alt', onclick: async () => { await fetchCover(b); draw(); } }, 'Find cover') : null,
@@ -424,91 +416,6 @@ function renderLogin() {
 
 const errText = e => (e && e.code ? e.code.replace('auth/', '').replace(/-/g, ' ') : (e && e.message) || 'Something went wrong');
 
-/** Family sharing controls, shown inside Settings. */
-function familySection() {
-  const box = h('div');
-  const prev = target;
-  target = box;
-  try { renderFamily(); } finally { target = prev; }
-  return [h('h2', null, 'Family sharing'), box];
-}
-
-function renderFamily() {
-  if (!family.enabled) {
-    add(h('div', { class: 'msg' }, 'Family sharing is not set up yet. Your books work fully on this device. To turn on sharing, create a free Firebase project and paste its settings into js/firebase-config.js (steps are in README.md).'));
-    return;
-  }
-  if (!fam.user) {
-    add(h('div', { class: 'note' }, 'Sign in to share books with family.'),
-      h('div', { class: 'form' }, h('button', { class: 'btn', onclick: () => { localStorage.removeItem('shelf.guest'); render(); } }, 'Sign in')));
-    return;
-  }
-  if (!fam.user.emailVerified) {
-    add(h('div', { class: 'msg' }, `Your books are already syncing. To share with family, check ${fam.user.email} for a verification email, tap the link, then come back and press the button below.`),
-      h('div', { class: 'form' },
-        h('button', { class: 'btn', onclick: async () => { try { fam.user = await family.refreshUser(); fam.msg = ''; } catch (e) { fam.msg = errText(e); } render(); if (fam.user && fam.user.emailVerified) loadMembers(); } }, 'I have verified my email'),
-        h('button', { class: 'btn alt', onclick: async () => { try { await family.resendVerification(); fam.msg = 'Email sent.'; } catch (e) { fam.msg = errText(e); } render(); } }, 'Resend email')),
-      fam.msg ? h('div', { class: 'msg' }, fam.msg) : null);
-    return;
-  }
-  const name = h('input', { type: 'text', placeholder: 'Your name (shown to family)', value: prof.name,
-    onchange: e => { prof.name = e.target.value.trim(); saveProf(); schedulePublish(); } });
-  const email = h('input', { type: 'email', placeholder: "Family member's email" });
-  const chips = h('div', { class: 'chips' });
-  const drawChips = () => { clear(chips); for (const e of prof.sharedWith) chips.append(h('span', { class: 'chip' }, e, ' ', h('button', { 'aria-label': 'Remove', onclick: () => { prof.sharedWith = prof.sharedWith.filter(x => x !== e); saveProf(); drawChips(); schedulePublish(); } }, '✕'))); };
-  drawChips();
-  add(
-    h('h2', null, 'Share books with family'),
-    h('div', { class: 'form' }, name,
-      h('label', null, h('input', { type: 'checkbox', checked: prof.sharingOn, onchange: e => { prof.sharingOn = e.target.checked; saveProf(); schedulePublish(0); } }), ' Let the people below see the books I choose'),
-      h('div', { style: 'display:flex;gap:8px' }, email, h('button', { class: 'btn', onclick: () => {
-        const v = email.value.trim().toLowerCase();
-        if (/^\S+@\S+\.\S+$/.test(v) && !prof.sharedWith.includes(v) && prof.sharedWith.length < 10) { prof.sharedWith.push(v); saveProf(); email.value = ''; drawChips(); schedulePublish(); }
-      } }, 'Add'))), chips,
-    h('div', { class: 'note' }, 'Open a book and turn on Share this book with family. They see only those books: title, author, shelf, rating and progress. Tags and notes stay private. They must sign up with the same email address.'),
-    h('div', { class: 'form', style: 'grid-template-columns:1fr 1fr' },
-      h('button', { class: 'btn alt', onclick: () => { if (confirm('Share all your books with family?')) store.setAllShared(true); } }, 'Share all books'),
-      h('button', { class: 'btn alt', onclick: () => store.setAllShared(false) }, 'Stop sharing all')),
-    fam.msg ? h('div', { class: 'msg' }, fam.msg) : null,
-    h('h2', null, 'Shared with me'),
-    fam.members.length ? h('div', { class: 'list' }, fam.members.map(m => h('button', { class: 'row', onclick: () => openMember(m) },
-      h('div', { class: 'grow' }, h('div', null, m.name), h('div', { class: 'note', style: 'margin:0' }, `${m.books.length} books`))))) :
-      h('div', { class: 'note' }, fam.busy ? 'Loading...' : 'No one has shared books with you yet.'),
-    h('div', { class: 'form' }, h('button', { class: 'btn alt', onclick: loadMembers }, 'Refresh')));
-}
-
-function openMember(m) {
-  sheet(m.name, body => {
-    for (const s of store.STATUSES) {
-      const items = m.books.filter(b => b.status === s);
-      if (!items.length) continue;
-      body.append(h('h2', null, `${s} (${items.length})`), h('div', { class: 'list' }, items.map(b => h('div', { class: 'row' }, coverEl(b),
-        h('div', { class: 'grow' }, h('div', null, b.title), h('div', { class: 'note', style: 'margin:0' }, b.author),
-          s === 'Reading' && b.pageCount ? h('div', { class: 'bar' }, h('i', { style: `width:${Math.min(100, 100 * b.currentPage / b.pageCount)}%` })) : null,
-          s === 'Finished' && b.rating ? h('div', { class: 'star' }, stars(Math.min(5, b.rating))) : null)))));
-    }
-    if (!m.books.length) body.append(h('div', { class: 'empty' }, 'No books shared yet.'));
-  });
-}
-
-async function loadMembers() {
-  if (!fam.user || !fam.user.emailVerified) return;
-  fam.busy = true; if (tab === 'settings') render();
-  try { fam.members = await family.loadFamily(fam.user.email.toLowerCase()); fam.msg = ''; }
-  catch (e) { fam.msg = 'Could not load family lists: ' + errText(e); }
-  fam.busy = false; if (tab === 'settings') render();
-}
-
-let pubTimer;
-function schedulePublish(delay = 3000) {
-  clearTimeout(pubTimer);
-  if (!family.enabled || !prof.sharingOn || !prof.name || !fam.user || !fam.user.emailVerified) return;
-  pubTimer = setTimeout(async () => {
-    try { await family.publish(prof, store.getBooks().filter(b => b.shared && b.status !== store.WISHLIST)); fam.msg = ''; }
-    catch (e) { fam.msg = 'Could not update your shared list: ' + errText(e); if (tab === 'settings') render(); }
-  }, delay);
-}
-
 /* ---------- Settings ---------- */
 
 function renderSettings() {
@@ -537,8 +444,7 @@ function renderSettings() {
       } }, 'Restore from Google Drive'),
       h('div', { class: 'note', style: 'margin:0' }, gdrive.lastBackup() ? `Last Drive backup: ${ago(gdrive.lastBackup())}.` : 'No Drive backup yet. Shelf saves one file named Shelf-Backup.json and can see nothing else in your Drive.'))] :
       [h('h2', null, 'Google Drive'), h('div', { class: 'note' }, 'Drive backup is not set up yet. See README.md (Google Drive backup) to turn it on.')],
-    h('div', { class: 'note' }, `Your ${store.getBooks().length} books are stored only in this browser unless you turn on family sharing. Clearing Safari website data deletes them, so back up now and then.`), msg,
-    familySection(),
+    h('div', { class: 'note' }, `Your ${store.getBooks().length} books are stored in this browser, and sync to your other devices when you sign in. Clearing Safari website data deletes them, so back up now and then.`), msg,
     family.enabled ? [h('h2', null, 'Account and sync'), fam.user ? h('div', { class: 'form' },
       h('div', { class: 'note', style: 'margin:0' }, `Signed in as ${fam.user.email}`),
       h('div', { class: 'note', style: 'margin:0', id: 'syncline' }, sync.text || 'Sync starting...'),
@@ -578,7 +484,6 @@ async function beginSync(u) {
         pushNow();
         if (!sync.pushing) setSync('Synced at ' + clock());
       },
-      onProfile: applyProfile,
       onError: e => setSync('Sync problem: ' + errText(e)),
     });
   } catch (e) { setSync('Sync problem: ' + errText(e)); }
@@ -601,38 +506,16 @@ async function pushNow() {
   sync.pushing = false;
 }
 
-function applyProfile(d) {
-  if (!d || (d.profileUpdatedAt || 0) < (prof.updatedAt || 0)) {          // this device is newer: send it up
-    if (prof.updatedAt) scheduleProfilePush(0);
-    return;
-  }
-  if ((d.profileUpdatedAt || 0) > (prof.updatedAt || 0)) {                 // cloud is newer: take it
-    prof.name = d.name || '';
-    prof.sharedWith = Array.isArray(d.sharedWith) ? d.sharedWith : [];
-    prof.sharingOn = !!d.sharingOn;
-    prof.updatedAt = d.profileUpdatedAt;
-    storeProf();
-    if (tab === 'settings') render();
-    schedulePublish();
-  }
-}
-
-function scheduleProfilePush(delay = 800) {
-  clearTimeout(sync.profTimer);
-  if (!sync.uid) return;
-  sync.profTimer = setTimeout(() => family.saveProfile(sync.uid, prof).catch(e => setSync('Sync problem: ' + errText(e))), delay);
-}
-
 /* ---------- Boot ---------- */
 
-store.onChange(() => { if (tab === 'library') { const y = window.scrollY; render(); window.scrollTo(0, y); } else if (tab === 'stats') render(); schedulePublish(); schedulePush(); });
+store.onChange(() => { if (tab === 'library') { const y = window.scrollY; render(); window.scrollTo(0, y); } else if (tab === 'stats') render(); schedulePush(); });
 render();
 setTimeout(fillMissingCovers, 3000); // covers for books added without one (restore, sync)
 if (family.enabled) {
   family.onAuth(u => {
     fam.ready = true; fam.user = u; fam.msg = '';
     if (u) { localStorage.removeItem('shelf.guest'); beginSync(u); } else endSync();
-    if (u && u.emailVerified) { loadMembers(); schedulePublish(1000); }
+    if (u) family.removeSharedCopy(u.uid).catch(() => {});
     render();
   }).catch(() => { fam.ready = true; fam.msg = 'Could not reach the sign-in service. Check your connection.'; render(); });
 }

@@ -1,4 +1,4 @@
-const CACHE = 'shelf-v19';
+const CACHE = 'shelf-v20';
 const SHELL = ['./', 'index.html', 'styles.css', 'manifest.webmanifest', 'icon.svg', 'favicon.png',
   'js/app.js', 'js/ui.js', 'js/store.js', 'js/openlibrary.js', 'js/family.js', 'js/firebase-config.js', 'js/gdrive.js', 'js/google-config.js'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL))));

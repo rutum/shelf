@@ -137,12 +137,6 @@ export function allTags(include = b => b.status !== WISHLIST) {
 export function setTags(id, tags) { updateBook(id, { tags: cleanTags(tags) }); }
 export const parseTags = text => cleanTags(String(text || '').split(','));
 
-/** Turns family sharing on or off for every book at once. */
-export function setAllShared(flag) {
-  for (const b of getBooks()) if (b.status !== WISHLIST && b.shared !== flag) { b.shared = flag; touch(b); }
-  save();
-}
-
 export function clearAll() { all = []; dirty.clear(); save(); }
 
 export function exportJSON() { return JSON.stringify(getBooks(), null, 2); }
