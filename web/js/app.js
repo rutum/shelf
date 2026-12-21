@@ -136,7 +136,12 @@ function driveBanner() {
   return box;
 }
 
-function field(label, input) { return h('label', null, h('div', { class: 'note', style: 'margin:0 0 4px' }, label), input); }
+// A <label> forwards taps to its first control, so on iPhone every tap on a row of buttons (stars, tag chips)
+// hit the first one. Only wrap a field in a label when it holds a single control.
+function field(label, input) {
+  const controls = input && input.querySelectorAll ? input.querySelectorAll('button,input,select,textarea').length : 1;
+  return h(controls > 1 ? 'div' : 'label', null, h('div', { class: 'note', style: 'margin:0 0 4px' }, label), input);
+}
 function statusSelect(value, onchange) {
   return h('select', { onchange: e => onchange(e.target.value) },
     store.STATUSES.map(s => h('option', { value: s, selected: s === value }, s)));
