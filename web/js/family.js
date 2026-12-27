@@ -14,7 +14,11 @@ async function sdk() {
   // Email/password only: no popup or redirect resolver, so no Google iframe or script is needed.
   // browserLocalPersistence keeps the user signed in on this device until they sign out.
   const auth = authM.initializeAuth(app, { persistence: [authM.indexedDBLocalPersistence, authM.browserLocalPersistence] });
-  fb = { authM, fsM, auth, db: fsM.getFirestore(app) };
+  // Keep a copy of the data on the device, so each launch fetches only what changed instead of every book again.
+  let db;
+  try { db = fsM.initializeFirestore(app, { localCache: fsM.persistentLocalCache({ tabManager: fsM.persistentMultipleTabManager() }) }); }
+  catch { db = fsM.getFirestore(app); }
+  fb = { authM, fsM, auth, db };
   return fb;
 }
 

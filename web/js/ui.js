@@ -35,7 +35,8 @@ export function safeCover(u) {
 export function coverEl(b) {
   const wrap = h('div', { class: 'cover' });
   const placeholder = () => { clear(wrap); wrap.append(h('div', { class: 'ph' }, b.title || '')); };
-  const src = safeCover(b.coverURL);
+  // Apple covers are saved at 400x600 (about 70 KB). 300x450 looks the same on a phone and is about half the download.
+  const src = (c => c && c.replace(/\/400x600bb\.jpg$/, '/300x450bb.jpg'))(safeCover(b.coverURL));
   // A cover address that no longer loads is reported, so the app can look for a working one.
   const broken = () => { placeholder(); window.dispatchEvent(new CustomEvent('shelf-cover-broken', { detail: { id: b.id, url: src } })); };
   if (src) wrap.append(h('img', { src, alt: '', loading: 'lazy', onerror: broken }));
