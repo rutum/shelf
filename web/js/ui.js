@@ -36,7 +36,9 @@ export function coverEl(b) {
   const wrap = h('div', { class: 'cover' });
   const placeholder = () => { clear(wrap); wrap.append(h('div', { class: 'ph' }, b.title || '')); };
   const src = safeCover(b.coverURL);
-  if (src) wrap.append(h('img', { src, alt: '', loading: 'lazy', onerror: placeholder }));
+  // A cover address that no longer loads is reported, so the app can look for a working one.
+  const broken = () => { placeholder(); window.dispatchEvent(new CustomEvent('shelf-cover-broken', { detail: { id: b.id, url: src } })); };
+  if (src) wrap.append(h('img', { src, alt: '', loading: 'lazy', onerror: broken }));
   else placeholder();
   return wrap;
 }

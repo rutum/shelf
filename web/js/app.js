@@ -267,6 +267,15 @@ function openAdd(opts = {}) {
 }
 
 let fillingCovers = false;
+// Books whose saved cover address no longer loads. They count as "no cover" for the next lookup.
+const brokenCovers = new Map();
+let brokenTimer;
+window.addEventListener('shelf-cover-broken', e => {
+  if (!e.detail || !e.detail.id || !navigator.onLine) return;
+  brokenCovers.set(e.detail.id, e.detail.url);
+  clearTimeout(brokenTimer);
+  brokenTimer = setTimeout(fillMissingCovers, 2500);
+});
 /** Looks up covers for books that have none, four at a time. Returns { found, left } for the Settings button. */
 async function fillMissingCovers({ limit = 100000, force = false, onProgress } = {}) {
   if (fillingCovers) return null;
@@ -277,7 +286,8 @@ async function fillMissingCovers({ limit = 100000, force = false, onProgress } =
     let tried = {};
     try { tried = JSON.parse(localStorage.getItem('shelf.coverTried')) || {}; } catch { /* start fresh */ }
     const retryAfter = 86400000;   // a book with no cover found is tried again after a day
-    const all = store.getBooks().filter(b => !b.coverURL && (force || Date.now() - (tried[b.id] || 0) > retryAfter));
+    const missing = b => !b.coverURL || (brokenCovers.has(b.id) && brokenCovers.get(b.id) === b.coverURL);
+    const all = store.getBooks().filter(b => missing(b) && (force || Date.now() - (tried[b.id] || 0) > retryAfter));
     const todo = all.slice(0, limit);
     toast = all.length > 3 ? h('div', { class: 'toast' }, `Finding covers: 0 of ${all.length}`) : null;
     if (toast) document.body.append(toast);
@@ -286,9 +296,9 @@ async function fillMissingCovers({ limit = 100000, force = false, onProgress } =
       while (!stop && todo.length) {
         const b = todo.shift();
         let r;
-        try { r = await lookupCover(b.title, b.author, true); }
+        try { r = await lookupCover(b.title, b.author, true, b.coverURL ? [b.coverURL] : []); }
         catch { stop = true; break; }   // no connection to the catalogs: stop and retry next time, without marking books as tried
-        if (r) { store.updateBook(b.id, { coverURL: r.coverURL, pageCount: b.pageCount || r.pageCount }); found++; }
+        if (r) { store.updateBook(b.id, { coverURL: r.coverURL, pageCount: b.pageCount || r.pageCount }); brokenCovers.delete(b.id); found++; }
         else { tried[b.id] = Date.now(); localStorage.setItem('shelf.coverTried', JSON.stringify(tried)); }
         done++;
         progress(done, found, all.length);
@@ -716,8 +726,8 @@ function renderSettings() {
       h('button', { class: 'btn alt', onclick: () => file.click() }, 'Restore from backup'), file,
       h('button', { class: 'btn alt', onclick: () => csv.click() }, 'Import from Goodreads (CSV)'), csv,
       h('button', { class: 'btn alt', onclick: async () => {
-        const n = store.getBooks().filter(b => !b.coverURL).length;
-        if (!n) return say('Every book already has a cover.');
+        const n = store.getBooks().filter(b => !b.coverURL || brokenCovers.get(b.id) === b.coverURL).length;
+        if (!n) return say('Every book already has a cover that loads.');
         say(`Finding covers for ${n} book${n === 1 ? '' : 's'}. Keep this page open...`);
         const r = await fillMissingCovers({ limit: 100000, force: true, onProgress: (d, f, t) => say(`Checked ${d} of ${t} books, found ${f} covers. Keep this page open...`) });
         if (!r) return say('Already looking for covers. Give it a minute.');
