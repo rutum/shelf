@@ -268,17 +268,20 @@ function openAdd(opts = {}) {
 
 let fillingCovers = false;
 /** Looks up covers for books that have none, four at a time. Returns { found, left } for the Settings button. */
-async function fillMissingCovers({ limit = 150, force = false, onProgress } = {}) {
+async function fillMissingCovers({ limit = 100000, force = false, onProgress } = {}) {
   if (fillingCovers) return null;
   fillingCovers = true;
-  let found = 0, done = 0, stop = false;
+  let found = 0, done = 0, stop = false, toast = null;
   try {
-    // Books with no cover found are retried after a week, so a launch does not repeat every failed search.
+    // Books with no cover found are retried after a day, so a launch does not repeat every failed search.
     let tried = {};
     try { tried = JSON.parse(localStorage.getItem('shelf.coverTried')) || {}; } catch { /* start fresh */ }
-    const week = 7 * 86400000;
-    const all = store.getBooks().filter(b => !b.coverURL && (force || Date.now() - (tried[b.id] || 0) > week));
+    const retryAfter = 86400000;   // a book with no cover found is tried again after a day
+    const all = store.getBooks().filter(b => !b.coverURL && (force || Date.now() - (tried[b.id] || 0) > retryAfter));
     const todo = all.slice(0, limit);
+    toast = all.length > 3 ? h('div', { class: 'toast' }, `Finding covers: 0 of ${all.length}`) : null;
+    if (toast) document.body.append(toast);
+    const progress = (d, f, t) => { if (toast) toast.textContent = `Finding covers: ${d} of ${t}`; if (onProgress) onProgress(d, f, t); };
     const worker = async () => {
       while (!stop && todo.length) {
         const b = todo.shift();
@@ -288,12 +291,12 @@ async function fillMissingCovers({ limit = 150, force = false, onProgress } = {}
         if (r) { store.updateBook(b.id, { coverURL: r.coverURL, pageCount: b.pageCount || r.pageCount }); found++; }
         else { tried[b.id] = Date.now(); localStorage.setItem('shelf.coverTried', JSON.stringify(tried)); }
         done++;
-        if (onProgress) onProgress(done, found, all.length);
+        progress(done, found, all.length);
       }
     };
     await Promise.all([worker(), worker(), worker(), worker()]);
     return { found, left: store.getBooks().filter(b => !b.coverURL).length, offline: stop };
-  } finally { fillingCovers = false; }
+  } finally { if (toast) toast.remove(); fillingCovers = false; }
 }
 
 async function fetchCover(book) {
@@ -767,6 +770,7 @@ async function beginSync(u) {
     await family.startSync(u.uid, {
       onBooks: docs => {
         store.applyRemote(docs);
+        if (!sync.coversQueued) { sync.coversQueued = true; setTimeout(fillMissingCovers, 1500); }   // once the synced books have arrived
         if (sync.first) { sync.first = false; store.markNewerAsDirty(docs); }
         pushNow();
         if (!sync.pushing) setSync('Synced at ' + clock());
