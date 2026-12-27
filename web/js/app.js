@@ -548,7 +548,15 @@ function friendShelves(m) {
       return h('div', { class: 'row' }, coverEl(b),
         h('div', { class: 'grow' }, h('div', null, b.title), h('div', { class: 'note', style: 'margin:0' }, b.author),
           friendShelf === 'Finished' && b.rating ? h('div', { class: 'star' }, stars(Math.min(5, b.rating))) : null,
-          mine ? h('div', { class: 'note', style: 'margin:4px 0 0' }, mine.status === store.WISHLIST ? 'On your wishlist' : `In your library (${mine.status})`) : add));
+          mine ? h('div', null, h('div', { class: 'note', style: 'margin:4px 0 2px' }, 'In your list. Change it if you picked the wrong shelf:'),
+            h('select', { 'aria-label': 'Change shelf', onchange: e => {
+              const v = e.target.value;
+              if (v === '__remove') store.deleteBook(mine.id); else store.setStatus(mine.id, v);
+              draw();
+            } },
+              [[store.WISHLIST, 'Wishlist'], ['Want to Read', 'To Read'], ['Reading', 'Reading'], ['Finished', 'Finished']]
+                .map(([v, l]) => h('option', { value: v, selected: v === mine.status }, l)),
+              h('option', { value: '__remove' }, 'Remove from my list'))) : add));
     })));
   };
   const seg = h('div', { class: 'seg' }, store.STATUSES.map(s => h('button', { class: s === friendShelf ? 'on' : '', onclick: e => {
