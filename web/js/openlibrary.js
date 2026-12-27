@@ -107,7 +107,7 @@ async function coverByIsbn(title, author) {
       for (const isbn of d.isbn.filter(i => /^\d{13}$/.test(i)).slice(0, 5)) {
         const a = isbn10(isbn);
         const tries = [a && `https://m.media-amazon.com/images/P/${a}.01._SCLZZZZZZZ_.jpg`, `https://covers.openlibrary.org/b/isbn/${isbn}-M.jpg?default=false`].filter(Boolean);
-        for (const u of tries) if (await probe(u)) return { coverURL: u, pageCount: 0 };
+        for (const u of tries) if (!exclude.includes(u) && await probe(u)) return { coverURL: u, pageCount: 0 };
       }
     }
   } catch { /* no cover found this way */ }
@@ -115,11 +115,11 @@ async function coverByIsbn(title, author) {
 }
 
 /** Finds a cover. With strict, a network failure throws (so callers can retry later) instead of looking like "no cover exists". */
-export async function lookupCover(title, author, strict = false) {
+export async function lookupCover(title, author, strict = false, exclude = []) {
   const t = norm(title);
   const lastName = norm(author).split(' ').pop();
   const pick = rs => {
-    const ok = rs.filter(r => r.coverURL && !JUNK.test(r.title));   // never a study guide, summary or workbook
+    const ok = rs.filter(r => r.coverURL && !JUNK.test(r.title) && !exclude.includes(r.coverURL));   // never a study guide, summary or workbook
     const sameAuthor = r => lastName && norm(r.author).includes(lastName);
     return ok.find(r => norm(r.title) === t && sameAuthor(r)) || ok.find(r => norm(r.title) === t)
       || ok.find(r => (norm(r.title).startsWith(t) || t.startsWith(norm(r.title))) && sameAuthor(r)) || ok.find(sameAuthor) || ok[0] || null;

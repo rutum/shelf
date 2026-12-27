@@ -302,9 +302,21 @@ async function fetchCover(book) {
   return !!r;
 }
 
-/** Find cover button: says so when the catalogs have no cover, instead of doing nothing. */
-async function findCoverClicked(book) {
-  if (!(await fetchCover(book))) alert('No cover for this book in Apple Books or Open Library. Use "Choose a cover photo" to add one.');
+/** Find cover / Find a different cover. Shows what is happening, and skips the cover the book already has. */
+function coverFinder(b, onDone) {
+  const status = h('div', { class: 'note', style: 'margin:4px 0 0' });
+  const btn = h('button', { type: 'button', class: 'btn alt' }, b.coverURL ? 'Find a different cover' : 'Find cover');
+  btn.onclick = async () => {
+    const label = btn.textContent;
+    btn.disabled = true; btn.textContent = 'Looking...'; status.textContent = 'Searching Apple Books, Open Library and Amazon...';
+    let r = null, failed = false;
+    try { r = await lookupCover(b.title, b.author, true, b.coverURL ? [b.coverURL] : []); } catch { failed = true; }
+    btn.disabled = false; btn.textContent = label;
+    if (r) { store.updateBook(b.id, { coverURL: r.coverURL, pageCount: b.pageCount || r.pageCount }); status.textContent = 'Cover updated.'; onDone(); }
+    else status.textContent = failed ? 'Could not reach the book catalogs. Check your connection and try again.'
+      : (b.coverURL ? 'No other cover found. Use "Choose a cover photo" to pick one yourself.' : 'No cover found. Use "Choose a cover photo" to pick one yourself.');
+  };
+  return h('div', null, btn, status);
 }
 
 function tagEditor(b) {
@@ -409,7 +421,7 @@ function openDetail(id) {
           field('Tags', tagEditor(b)),
           field('Notes (private, never shared)', h('textarea', { oninput: e => store.updateBook(id, { notes: e.target.value }) }, b.notes)),
           h('button', { class: 'btn', onclick: () => shareBook(b) }, 'Share'),
-          h('button', { class: 'btn alt', onclick: async () => { await findCoverClicked(b); draw(); } }, b.coverURL ? 'Find a different cover' : 'Find cover'),
+          coverFinder(b, draw),
           coverLinkField(b.coverURL, v => { store.updateBook(id, { coverURL: v }); }),
           h('button', { class: 'btn danger', onclick: () => { if (confirm('Delete this book?')) { store.deleteBook(id); close(); } } }, 'Delete book')));
       const ta = body.querySelector('textarea'); if (ta) ta.value = b.notes;
@@ -433,7 +445,7 @@ function openWish(id) {
         field('Recommended by', h('input', { type: 'text', value: b.recommendedBy || '', onchange: e => store.updateBook(id, { recommendedBy: e.target.value.trim() }) })),
         field('Tags', tagEditor(b)),
         field('Note', h('textarea', { oninput: e => store.updateBook(id, { notes: e.target.value }) }, b.notes)),
-        h('button', { class: 'btn alt', onclick: async () => { await findCoverClicked(b); close(); openWish(id); } }, b.coverURL ? 'Find a different cover' : 'Find cover'),
+        coverFinder(b, () => { close(); openWish(id); }),
         coverLinkField(b.coverURL, v => { store.updateBook(id, { coverURL: v }); }),
         h('button', { class: 'btn alt', onclick: () => shareBook(b) }, 'Share'),
         h('button', { class: 'btn', onclick: () => move('Want to Read') }, 'Move to Want to Read'),
