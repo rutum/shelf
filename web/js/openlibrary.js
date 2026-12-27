@@ -1,6 +1,8 @@
 // Book search from up to three sources, merged: Apple Books (clean titles and covers), Open Library
 // (large catalog, page counts) and Google Books (broadest catalog; needs a key). Only the search text is sent.
 import { googleBooksKey } from './google-config.js';
+/** Titles of books about a book (study guides, summaries, workbooks), which carry different covers. */
+const JUNK = /study guide|summary|summaries|workbook|analysis|key takeaways|companion|conversation starters|trivia|discussion guide|book review|journal for|cliffsnotes|sparknotes|joosr|instaread|quicklet|blinkist|summary of/i;
 const norm = s => (s || '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
 
 async function fromApple(q) {
@@ -70,6 +72,7 @@ export async function searchBooks(q) {
     seen.set(key, r);
     out.push(r);
   }
+  out.sort((a, b) => JUNK.test(a.title) - JUNK.test(b.title));   // companion books after the real ones (stable sort)
   return out.slice(0, 25);
 }
 
@@ -114,7 +117,13 @@ async function coverByIsbn(title, author) {
 /** Finds a cover. With strict, a network failure throws (so callers can retry later) instead of looking like "no cover exists". */
 export async function lookupCover(title, author, strict = false) {
   const t = norm(title);
-  const pick = rs => rs.find(r => r.coverURL && norm(r.title) === t) || rs.find(r => r.coverURL);
+  const lastName = norm(author).split(' ').pop();
+  const pick = rs => {
+    const ok = rs.filter(r => r.coverURL && !JUNK.test(r.title));   // never a study guide, summary or workbook
+    const sameAuthor = r => lastName && norm(r.author).includes(lastName);
+    return ok.find(r => norm(r.title) === t && sameAuthor(r)) || ok.find(r => norm(r.title) === t)
+      || ok.find(r => (norm(r.title).startsWith(t) || t.startsWith(norm(r.title))) && sameAuthor(r)) || ok.find(sameAuthor) || ok[0] || null;
+  };
   let hit = null;
   try { hit = pick(await searchBooks(`${title} ${author}`)); } catch (e) { if (strict) throw e; return null; }
   if (!hit) { try { hit = pick(await searchBooks(title)); } catch { /* keep going */ } }   // the author's spelling may differ

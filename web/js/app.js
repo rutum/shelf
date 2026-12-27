@@ -409,7 +409,7 @@ function openDetail(id) {
           field('Tags', tagEditor(b)),
           field('Notes (private, never shared)', h('textarea', { oninput: e => store.updateBook(id, { notes: e.target.value }) }, b.notes)),
           h('button', { class: 'btn', onclick: () => shareBook(b) }, 'Share'),
-          !b.coverURL ? h('button', { class: 'btn alt', onclick: async () => { await findCoverClicked(b); draw(); } }, 'Find cover') : null,
+          h('button', { class: 'btn alt', onclick: async () => { await findCoverClicked(b); draw(); } }, b.coverURL ? 'Find a different cover' : 'Find cover'),
           coverLinkField(b.coverURL, v => { store.updateBook(id, { coverURL: v }); }),
           h('button', { class: 'btn danger', onclick: () => { if (confirm('Delete this book?')) { store.deleteBook(id); close(); } } }, 'Delete book')));
       const ta = body.querySelector('textarea'); if (ta) ta.value = b.notes;
@@ -433,7 +433,7 @@ function openWish(id) {
         field('Recommended by', h('input', { type: 'text', value: b.recommendedBy || '', onchange: e => store.updateBook(id, { recommendedBy: e.target.value.trim() }) })),
         field('Tags', tagEditor(b)),
         field('Note', h('textarea', { oninput: e => store.updateBook(id, { notes: e.target.value }) }, b.notes)),
-        !b.coverURL ? h('button', { class: 'btn alt', onclick: async () => { await findCoverClicked(b); close(); openWish(id); } }, 'Find cover') : null,
+        h('button', { class: 'btn alt', onclick: async () => { await findCoverClicked(b); close(); openWish(id); } }, b.coverURL ? 'Find a different cover' : 'Find cover'),
         coverLinkField(b.coverURL, v => { store.updateBook(id, { coverURL: v }); }),
         h('button', { class: 'btn alt', onclick: () => shareBook(b) }, 'Share'),
         h('button', { class: 'btn', onclick: () => move('Want to Read') }, 'Move to Want to Read'),
