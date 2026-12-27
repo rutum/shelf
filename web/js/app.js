@@ -168,16 +168,30 @@ function parseAmazon(text) {
 
 /** A field to paste a cover image address (Amazon, Open Library, Apple or Google Books images). */
 function coverLinkField(current, onValid) {
-  const note = h('div', { class: 'note', style: 'margin:4px 0 0' }, 'On Amazon, press and hold the cover, then Copy Image Address.');
-  const input = h('input', { type: 'url', placeholder: 'https://m.media-amazon.com/images/...', value: current || '',
+  const note = h('div', { class: 'note', style: 'margin:4px 0 0' }, 'Pick a photo of the cover from your device, or paste an image link.');
+  const photo = h('input', { type: 'file', accept: 'image/*', style: 'display:none', onchange: async e => {
+    const f = e.target.files[0]; e.target.value = '';
+    if (!f) return;
+    try {
+      const bmp = await createImageBitmap(f);
+      const k = Math.min(1, 400 / Math.max(bmp.width, bmp.height));
+      const c = document.createElement('canvas');
+      c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+      c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+      const url = c.toDataURL('image/jpeg', 0.8);
+      if (!safeCover(url)) throw new Error('That photo is too large.');
+      input.value = ''; note.textContent = 'Cover photo saved.'; onValid(url);
+    } catch (err) { note.textContent = 'Could not use that photo: ' + err.message; }
+  } });
+  const input = h('input', { type: 'url', placeholder: 'https://m.media-amazon.com/images/...', value: current && !current.startsWith('data:') ? current : '',
     onchange: e => {
       const v = e.target.value.trim();
       if (!v) { note.textContent = ''; return onValid(null); }
       const ok = safeCover(v);
       if (ok) { note.textContent = 'Cover link accepted.'; onValid(ok); }
-      else note.textContent = 'That address is not allowed. Use an image address from Amazon, Open Library, Apple Books or Google Books.';
+      else note.textContent = 'That address is not allowed. Use an image address from Amazon, Open Library, Apple Books or Google Books, or choose a photo instead.';
     } });
-  return field('Cover image link (optional)', h('div', null, input, note));
+  return field('Cover (optional)', h('div', null, h('button', { type: 'button', class: 'btn alt', onclick: () => photo.click() }, 'Choose a cover photo'), photo, input, note));
 }
 
 function openAdd(opts = {}) {
