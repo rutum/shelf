@@ -272,11 +272,16 @@ async function fillMissingCovers() {
   if (fillingCovers) return;
   fillingCovers = true;
   try {
-    const todo = store.getBooks().filter(b => !b.coverURL && !b.deleted).slice(0, 80);
+    // Books with no cover found are retried after a week, so a launch does not repeat every failed search.
+    let tried = {};
+    try { tried = JSON.parse(localStorage.getItem('shelf.coverTried')) || {}; } catch { /* start fresh */ }
+    const week = 7 * 86400000;
+    const todo = store.getBooks().filter(b => !b.coverURL && Date.now() - (tried[b.id] || 0) > week).slice(0, 60);
     for (const b of todo) {
       const r = await lookupCover(b.title, b.author).catch(() => null);
       if (r) store.updateBook(b.id, { coverURL: r.coverURL, pageCount: b.pageCount || r.pageCount });
-      await new Promise(res => setTimeout(res, 400));
+      else { tried[b.id] = Date.now(); localStorage.setItem('shelf.coverTried', JSON.stringify(tried)); }
+      await new Promise(res => setTimeout(res, 300));
     }
   } finally { fillingCovers = false; }
 }
@@ -515,11 +520,22 @@ async function saveSharing(rerender = true) {
   catch (e) { fam.msg = 'Could not update sharing: ' + errText(e); if (tab === 'settings') render(); }
 }
 
+/** A friend may already have a cover (for example one they added by hand) for a book that has none here. */
+function fillCoversFromFriends() {
+  const theirs = new Map();
+  for (const m of fam.members) for (const b of m.books) if (b.coverURL && safeCover(b.coverURL)) theirs.set(store.keyFor(b.title, b.author || ''), b);
+  for (const b of store.getBooks()) {
+    const f = !b.coverURL && theirs.get(b.id);
+    if (f) store.updateBook(b.id, { coverURL: f.coverURL, pageCount: b.pageCount || f.pageCount || 0 });
+  }
+}
+
 async function loadMembers() {
   if (!fam.user || !fam.user.emailVerified) return;
   fam.busy = true;
   try { fam.members = await family.loadFamily(fam.user.email.toLowerCase()); }
   catch (e) { fam.msg = 'Could not load shared lists: ' + (e.message || errText(e)); }
+  fillCoversFromFriends();
   fam.busy = false; if (tab === 'settings' || tab === 'friends') render();
 }
 

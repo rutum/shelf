@@ -73,11 +73,51 @@ export async function searchBooks(q) {
   return out.slice(0, 25);
 }
 
+/** ISBN-13 (978...) to ISBN-10, which is also the book's Amazon product code. */
+const isbn10 = i13 => {
+  if (!/^978\d{10}$/.test(i13)) return null;
+  const b = i13.slice(3, 12);
+  let s = 0;
+  for (let k = 0; k < 9; k++) s += (10 - k) * Number(b[k]);
+  const c = (11 - (s % 11)) % 11;
+  return b + (c === 10 ? 'X' : String(c));
+};
+
+/** True when the address loads as a real picture (Amazon answers with a 1 pixel image when it has none). */
+const probe = url => new Promise(resolve => {
+  const im = new Image();
+  const done = ok => { im.onload = im.onerror = null; resolve(ok); };
+  im.onload = () => done(im.naturalWidth > 10);
+  im.onerror = () => done(false);
+  setTimeout(() => done(false), 6000);
+  im.src = url;
+});
+
+/** Last resort: find the book's ISBNs in Open Library, then try the covers Amazon and Open Library hold for them. */
+async function coverByIsbn(title, author) {
+  try {
+    const res = await fetch('https://openlibrary.org/search.json?' + new URLSearchParams({ q: `${title} ${author}`.trim(), limit: '4', fields: 'title,isbn' }));
+    if (!res.ok) return null;
+    const t = norm(title);
+    const docs = ((await res.json()).docs || []).filter(d => d.isbn && (norm(d.title) === t || norm(d.title).includes(t) || t.includes(norm(d.title))));
+    for (const d of docs) {
+      for (const isbn of d.isbn.filter(i => /^\d{13}$/.test(i)).slice(0, 5)) {
+        const a = isbn10(isbn);
+        const tries = [a && `https://m.media-amazon.com/images/P/${a}.01._SCLZZZZZZZ_.jpg`, `https://covers.openlibrary.org/b/isbn/${isbn}-M.jpg?default=false`].filter(Boolean);
+        for (const u of tries) if (await probe(u)) return { coverURL: u, pageCount: 0 };
+      }
+    }
+  } catch { /* no cover found this way */ }
+  return null;
+}
+
 export async function lookupCover(title, author) {
-  let results = [];
-  try { results = await searchBooks(`${title} ${author}`); } catch { return null; }
   const t = norm(title);
-  return results.find(r => r.coverURL && norm(r.title) === t) || results.find(r => r.coverURL) || null;
+  const pick = rs => rs.find(r => r.coverURL && norm(r.title) === t) || rs.find(r => r.coverURL);
+  let hit = null;
+  try { hit = pick(await searchBooks(`${title} ${author}`)); } catch { return null; }
+  if (!hit) { try { hit = pick(await searchBooks(title)); } catch { /* keep going */ } }   // the author's spelling may differ
+  return hit || await coverByIsbn(title, author);
 }
 
 /* ---- Book summaries (fetched when a book is opened, cached on this device only) ---- */
