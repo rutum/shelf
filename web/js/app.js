@@ -525,6 +525,28 @@ async function loadMembers() {
 
 let friendShelf = 'Reading', friendPick = null;
 
+/** A "Summary" toggle for a friend's book: looks the description up when first opened, then shows it as plain text. */
+function summaryToggle(b) {
+  const id = store.keyFor(b.title, b.author || '');
+  const box = h('div', { class: 'note', style: 'display:none;margin:6px 0 0;padding:10px 12px;background:var(--card);border-radius:10px;white-space:pre-line;line-height:1.45;font-size:14px;color:var(--text)' });
+  let loaded = false;
+  const btn = h('button', { class: 'linkbtn', style: 'display:inline;width:auto;padding:4px 0;text-align:left' }, 'Show summary');
+  btn.onclick = () => {
+    const open = box.style.display === 'none';
+    box.style.display = open ? '' : 'none';
+    btn.textContent = open ? 'Hide summary' : 'Show summary';
+    if (open && !loaded) {
+      loaded = true;
+      const mine = (store.getBook(id) || {}).summary || cachedSummary(id);
+      if (mine) { box.textContent = mine; return; }
+      box.textContent = 'Looking for a summary...';
+      lookupSummary(id, b.title, b.author || '').then(t => { box.textContent = t || 'No summary found for this book.'; })
+        .catch(() => { box.textContent = 'No summary found for this book.'; });
+    }
+  };
+  return h('div', null, btn, box);
+}
+
 /** One friend's shelves, shown inline: a shelf switcher and their books, each with an "Add to my list" menu. */
 function friendShelves(m) {
   const list = h('div');
@@ -548,6 +570,7 @@ function friendShelves(m) {
       return h('div', { class: 'row' }, coverEl(b),
         h('div', { class: 'grow' }, h('div', null, b.title), h('div', { class: 'note', style: 'margin:0' }, b.author),
           friendShelf === 'Finished' && b.rating ? h('div', { class: 'star' }, stars(Math.min(5, b.rating))) : null,
+          summaryToggle(b),
           mine ? h('div', null, h('div', { class: 'note', style: 'margin:4px 0 2px' }, 'In your list. Change it if you picked the wrong shelf:'),
             h('select', { 'aria-label': 'Change shelf', onchange: e => {
               const v = e.target.value;
