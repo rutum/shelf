@@ -6,7 +6,7 @@ import * as gdrive from './gdrive.js';
 
 const root = document.getElementById('app');
 const tabsEl = document.getElementById('tabs');
-const APP_VERSION = 46;   // bumped with sw.js each release, shown in Settings so a stale copy is easy to spot
+const APP_VERSION = 47;   // bumped with sw.js each release, shown in Settings so a stale copy is easy to spot
 const TABS = [['library', 'Library', '📚'], ['friends', 'Friends', '👥'], ['stats', 'Stats', '📊'], ['settings', 'Settings', '⚙️']];
 const SHORT = { 'Reading': 'Reading', 'Want to Read': 'To Read', 'Finished': 'Finished', 'Wishlist': 'Wishlist' };
 
@@ -576,15 +576,18 @@ function fillCoversFromFriends() {
 }
 
 async function loadMembers() {
-  if (!fam.user || !fam.user.emailVerified) return;
-  fam.busy = true;
-  try { fam.members = await family.loadFamily(fam.user.email.toLowerCase()); }
+  if (!fam.user || !fam.user.emailVerified || fam.busy) return;
+  const redraw = () => { if (tab === 'settings' || tab === 'friends') { const y = window.scrollY; render(); window.scrollTo(0, y); } };
+  fam.busy = true; redraw();
+  try { fam.members = await family.loadFamily(fam.user.email.toLowerCase()); fam.msg = ''; }
   catch (e) { fam.msg = 'Could not load shared lists: ' + (e.message || errText(e)); }
   fillCoversFromFriends();
-  fam.busy = false; if (tab === 'settings' || tab === 'friends') render();
+  fam.busy = false; fam.updated = new Date();
+  redraw();
 }
 
 let friendShelf = 'Reading', friendPick = null;
+const friendCovers = new Map();   // book id -> cover address found here (or '' when none exists)
 
 /** A "Summary" toggle for a friend's book: looks the description up when first opened, then shows it as plain text. */
 function summaryToggle(b) {
@@ -644,8 +647,28 @@ function friendShelves(m) {
     })));
   };
   const seg = h('div', { class: 'seg' }, store.STATUSES.map(s => h('button', { class: s === friendShelf ? 'on' : '', onclick: e => {
-    friendShelf = s; [...seg.children].forEach(c => c.className = ''); e.currentTarget.className = 'on'; draw(); } }, `${SHORT[s]} (${m.books.filter(b => b.status === s).length})`)));
+    friendShelf = s; [...seg.children].forEach(c => c.className = ''); e.currentTarget.className = 'on'; draw(); findFriendCovers(); } }, `${SHORT[s]} (${m.books.filter(b => b.status === s).length})`)));
+  // A friend's book may have no cover on their side: look one up here, so it shows on this screen.
+  let finding = false;
+  const findFriendCovers = async () => {
+    if (finding) return;
+    finding = true;
+    try {
+      for (const b of m.books) {
+        if (b.coverURL && safeCover(b.coverURL)) continue;
+        if (!friendCovers.has(b.id)) {
+          let r = null;
+          try { r = await lookupCover(b.title, b.author || '', true); } catch { break; }
+          friendCovers.set(b.id, r ? r.coverURL : '');
+        }
+        const u = friendCovers.get(b.id);
+        if (u) { b.coverURL = u; draw(); }
+      }
+    } finally { finding = false; }
+  };
+  for (const b of m.books) if (!b.coverURL && friendCovers.get(b.id)) b.coverURL = friendCovers.get(b.id);
   draw();
+  findFriendCovers();
   return [seg, list];
 }
 
@@ -674,7 +697,8 @@ function renderFriends() {
   friendPick = m.uid;
   add(h('div', { class: 'tagrow' }, fam.members.map(x => h('button', { class: 'tagchip' + (x.uid === m.uid ? ' on' : ''), onclick: () => { friendPick = x.uid; render(); } }, x.name))),
     friendShelves(m),
-    h('div', { class: 'form' }, h('button', { class: 'btn alt', onclick: loadMembers }, fam.busy ? 'Refreshing...' : 'Refresh')));
+    h('div', { class: 'form' }, h('button', { class: 'btn alt', disabled: fam.busy, onclick: loadMembers }, fam.busy ? 'Refreshing...' : 'Refresh'),
+      fam.updated ? h('div', { class: 'note', style: 'margin:0;text-align:center' }, `Updated at ${fam.updated.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}: ${fam.members.length} friend${fam.members.length === 1 ? '' : 's'}, ${m.books.length} books from ${m.name}.`) : null));
 }
 
 function sharingSection() {
