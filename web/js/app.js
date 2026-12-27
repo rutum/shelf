@@ -6,7 +6,7 @@ import * as gdrive from './gdrive.js';
 
 const root = document.getElementById('app');
 const tabsEl = document.getElementById('tabs');
-const APP_VERSION = 47;   // bumped with sw.js each release, shown in Settings so a stale copy is easy to spot
+const APP_VERSION = 48;   // bumped with sw.js each release, shown in Settings so a stale copy is easy to spot
 const TABS = [['library', 'Library', '📚'], ['friends', 'Friends', '👥'], ['stats', 'Stats', '📊'], ['settings', 'Settings', '⚙️']];
 const SHORT = { 'Reading': 'Reading', 'Want to Read': 'To Read', 'Finished': 'Finished', 'Wishlist': 'Wishlist' };
 
@@ -287,7 +287,7 @@ async function fillMissingCovers({ limit = 100000, force = false, onProgress } =
     let tried = {};
     try { tried = JSON.parse(localStorage.getItem('shelf.coverTried')) || {}; } catch { /* start fresh */ }
     const retryAfter = 86400000;   // a book with no cover found is tried again after a day
-    const missing = b => !b.coverURL || (brokenCovers.has(b.id) && brokenCovers.get(b.id) === b.coverURL);
+    const missing = b => !b.coverURL || !safeCover(b.coverURL) || (brokenCovers.has(b.id) && brokenCovers.get(b.id) === b.coverURL);
     const all = store.getBooks().filter(b => missing(b) && (force || Date.now() - (tried[b.id] || 0) > retryAfter));
     const todo = all.slice(0, limit);
     toast = all.length > 3 ? h('div', { class: 'toast' }, `Finding covers: 0 of ${all.length}`) : null;
@@ -751,7 +751,7 @@ function renderSettings() {
       h('button', { class: 'btn alt', onclick: () => file.click() }, 'Restore from backup'), file,
       h('button', { class: 'btn alt', onclick: () => csv.click() }, 'Import from Goodreads (CSV)'), csv,
       h('button', { class: 'btn alt', onclick: async () => {
-        const n = store.getBooks().filter(b => !b.coverURL || brokenCovers.get(b.id) === b.coverURL).length;
+        const n = store.getBooks().filter(b => !b.coverURL || !safeCover(b.coverURL) || brokenCovers.get(b.id) === b.coverURL).length;
         if (!n) return say('Every book already has a cover that loads.');
         say(`Finding covers for ${n} book${n === 1 ? '' : 's'}. Keep this page open...`);
         const r = await fillMissingCovers({ limit: 100000, force: true, onProgress: (d, f, t) => say(`Checked ${d} of ${t} books, found ${f} covers. Keep this page open...`) });

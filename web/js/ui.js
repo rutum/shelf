@@ -39,7 +39,7 @@ export function coverEl(b) {
   // A cover address that no longer loads is reported, so the app can look for a working one.
   const broken = () => { placeholder(); window.dispatchEvent(new CustomEvent('shelf-cover-broken', { detail: { id: b.id, url: src } })); };
   if (src) wrap.append(h('img', { src, alt: '', loading: 'lazy', onerror: broken }));
-  else placeholder();
+  else { placeholder(); if (b.coverURL) window.dispatchEvent(new CustomEvent('shelf-cover-broken', { detail: { id: b.id, url: b.coverURL } })); }   // an address the app will not load
   return wrap;
 }
 
