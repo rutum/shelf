@@ -6,6 +6,7 @@ import * as gdrive from './gdrive.js';
 
 const root = document.getElementById('app');
 const tabsEl = document.getElementById('tabs');
+const APP_VERSION = 46;   // bumped with sw.js each release, shown in Settings so a stale copy is easy to spot
 const TABS = [['library', 'Library', '📚'], ['friends', 'Friends', '👥'], ['stats', 'Stats', '📊'], ['settings', 'Settings', '⚙️']];
 const SHORT = { 'Reading': 'Reading', 'Want to Read': 'To Read', 'Finished': 'Finished', 'Wishlist': 'Wishlist' };
 
@@ -752,6 +753,7 @@ function renderSettings() {
       h('button', { class: 'btn alt', onclick: () => family.signOutUser() }, 'Sign out')) :
       h('div', { class: 'form' }, h('div', { class: 'note', style: 'margin:0' }, 'Not signed in. Your books are saved on this device only.'),
         h('button', { class: 'btn', onclick: () => { localStorage.removeItem('shelf.guest'); render(); } }, 'Sign in to sync'))] : null,
+    h('div', { class: 'note', style: 'text-align:center' }, `Shelf version ${APP_VERSION}`),
     h('h2', null, 'Install on iPhone'),
     h('div', { class: 'note' }, 'Open this page in Safari, tap the Share button, then Add to Home Screen. Shelf then opens full screen like an app.'));
 }
