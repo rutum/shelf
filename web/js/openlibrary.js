@@ -5,9 +5,25 @@ import { googleBooksKey } from './google-config.js';
 const JUNK = /study guide|summary|summaries|workbook|analysis|key takeaways|companion|conversation starters|trivia|discussion guide|book review|journal for|cliffsnotes|sparknotes|joosr|instaread|quicklet|blinkist|summary of/i;
 const norm = s => (s || '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
 
-async function fromApple(q) {
+// Apple allows only about 20 searches a minute and answers 403 after that. Bulk work (covers for a whole library)
+// goes through a gate that spaces searches out, and pauses Apple for a minute and a half if it says no.
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+let appleNext = 0, appleBlockedUntil = 0, appleSkipped = 0;
+async function appleSlot() {
+  const now = Date.now();
+  const wait = Math.max(0, appleNext - now);
+  appleNext = Math.max(now, appleNext) + 3300;
+  if (wait) await sleep(wait);
+}
+
+async function fromApple(q, gate) {
   try {
+    if (gate) {
+      if (Date.now() < appleBlockedUntil) { appleSkipped = Date.now(); return null; }
+      await appleSlot();
+    }
     const res = await fetch('https://itunes.apple.com/search?' + new URLSearchParams({ term: q, entity: 'ebook', limit: '15' }));
+    if (res.status === 403 || res.status === 429) { appleBlockedUntil = Date.now() + 90000; appleSkipped = Date.now(); return null; }
     if (!res.ok) return null;
     const data = await res.json();
     return (data.results || []).filter(d => d.trackName).map(d => ({
@@ -55,9 +71,10 @@ async function fromOpenLibrary(q) {
 }
 
 /** Resolves to a list of matches. Throws if neither source could be reached. */
-export async function searchBooks(q) {
+/** Searches the catalogs. Bulk callers pass gate: true to stay inside Apple's rate limit, and apple: false to skip Apple. */
+export async function searchBooks(q, { apple: useApple = true, gate = false } = {}) {
   if (!q.trim()) return [];
-  const [apple, ol, google] = await Promise.all([fromApple(q), fromOpenLibrary(q), fromGoogle(q)]);
+  const [apple, ol, google] = await Promise.all([useApple ? fromApple(q, gate) : Promise.resolve([]), fromOpenLibrary(q), fromGoogle(q)]);
   if (apple === null && ol === null && google === null) throw new Error('Could not reach the book search services.');
   const out = [];
   const seen = new Map();
@@ -115,19 +132,27 @@ async function coverByIsbn(title, author) {
 }
 
 /** Finds a cover. With strict, a network failure throws (so callers can retry later) instead of looking like "no cover exists". */
+export const RETRY = Object.freeze({ retry: true });   // returned when Apple was rate limiting, so "no cover" is not certain
+
 export async function lookupCover(title, author, strict = false, exclude = []) {
+  const started = Date.now();
   const t = norm(title);
   const lastName = norm(author).split(' ').pop();
-  const pick = rs => {
-    const ok = rs.filter(r => r.coverURL && !JUNK.test(r.title) && !exclude.includes(r.coverURL));   // never a study guide, summary or workbook
-    const sameAuthor = r => lastName && norm(r.author).includes(lastName);
-    return ok.find(r => norm(r.title) === t && sameAuthor(r)) || ok.find(r => norm(r.title) === t)
-      || ok.find(r => (norm(r.title).startsWith(t) || t.startsWith(norm(r.title))) && sameAuthor(r)) || ok.find(sameAuthor) || ok[0] || null;
-  };
+  const ok = rs => rs.filter(r => r.coverURL && !JUNK.test(r.title) && !exclude.includes(r.coverURL));   // never a study guide, summary or workbook
+  const sameAuthor = r => lastName && norm(r.author).includes(lastName);
+  const sameTitle = r => norm(r.title) === t || norm(r.title).startsWith(t) || t.startsWith(norm(r.title));
+  const best = rs => { const c = ok(rs); return c.find(r => norm(r.title) === t && sameAuthor(r)) || c.find(r => norm(r.title) === t) || c.find(r => sameTitle(r) && sameAuthor(r)) || null; };
+  const loose = rs => best(rs) || ok(rs).find(sameAuthor) || ok(rs)[0] || null;
   let hit = null;
-  try { hit = pick(await searchBooks(`${title} ${author}`)); } catch (e) { if (strict) throw e; return null; }
-  if (!hit) { try { hit = pick(await searchBooks(title)); } catch { /* keep going */ } }   // the author's spelling may differ
-  return hit || await coverByIsbn(title, author);
+  try {
+    // Open Library has no rate limit, so try it first and only use Apple when it has no good match.
+    hit = best(await searchBooks(`${title} ${author}`, { apple: false }));
+    if (!hit) hit = loose(await searchBooks(`${title} ${author}`, { gate: true }));
+  } catch (e) { if (strict) throw e; return null; }
+  if (!hit) { try { hit = loose(await searchBooks(title, { gate: true })); } catch { /* keep going */ } }   // the author's spelling may differ
+  if (!hit) hit = await coverByIsbn(title, author);
+  if (!hit && appleSkipped >= started) return strict ? RETRY : null;
+  return hit;
 }
 
 /* ---- Book summaries (fetched when a book is opened, cached on this device only) ---- */

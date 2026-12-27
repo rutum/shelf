@@ -1,12 +1,12 @@
 import { h, clear, coverEl, stars, sheet, safeCover } from './ui.js';
 import * as store from './store.js';
-import { searchBooks, lookupCover, lookupSummary, cachedSummary } from './openlibrary.js';
+import { searchBooks, lookupCover, lookupSummary, cachedSummary, RETRY } from './openlibrary.js';
 import * as family from './family.js';
 import * as gdrive from './gdrive.js';
 
 const root = document.getElementById('app');
 const tabsEl = document.getElementById('tabs');
-const APP_VERSION = 48;   // bumped with sw.js each release, shown in Settings so a stale copy is easy to spot
+const APP_VERSION = 49;   // bumped with sw.js each release, shown in Settings so a stale copy is easy to spot
 const TABS = [['library', 'Library', '📚'], ['friends', 'Friends', '👥'], ['stats', 'Stats', '📊'], ['settings', 'Settings', '⚙️']];
 const SHORT = { 'Reading': 'Reading', 'Want to Read': 'To Read', 'Finished': 'Finished', 'Wishlist': 'Wishlist' };
 
@@ -299,7 +299,8 @@ async function fillMissingCovers({ limit = 100000, force = false, onProgress } =
         let r;
         try { r = await lookupCover(b.title, b.author, true, b.coverURL ? [b.coverURL] : []); }
         catch { stop = true; break; }   // no connection to the catalogs: stop and retry next time, without marking books as tried
-        if (r) { store.updateBook(b.id, { coverURL: r.coverURL, pageCount: b.pageCount || r.pageCount }); brokenCovers.delete(b.id); found++; }
+        if (r === RETRY) { /* Apple is rate limiting: look again later, do not mark as tried */ }
+        else if (r) { store.updateBook(b.id, { coverURL: r.coverURL, pageCount: b.pageCount || r.pageCount }); brokenCovers.delete(b.id); found++; }
         else { tried[b.id] = Date.now(); localStorage.setItem('shelf.coverTried', JSON.stringify(tried)); }
         done++;
         progress(done, found, all.length);
@@ -326,7 +327,8 @@ function coverFinder(b, onDone) {
     let r = null, failed = false;
     try { r = await lookupCover(b.title, b.author, true, b.coverURL ? [b.coverURL] : []); } catch { failed = true; }
     btn.disabled = false; btn.textContent = label;
-    if (r) { store.updateBook(b.id, { coverURL: r.coverURL, pageCount: b.pageCount || r.pageCount }); status.textContent = 'Cover updated.'; onDone(); }
+    if (r === RETRY) status.textContent = 'Apple Books is limiting searches right now. Wait a minute and try again.';
+    else if (r) { store.updateBook(b.id, { coverURL: r.coverURL, pageCount: b.pageCount || r.pageCount }); status.textContent = 'Cover updated.'; onDone(); }
     else status.textContent = failed ? 'Could not reach the book catalogs. Check your connection and try again.'
       : (b.coverURL ? 'No other cover found. Use "Choose a cover photo" to pick one yourself.' : 'No cover found. Use "Choose a cover photo" to pick one yourself.');
   };
@@ -659,6 +661,7 @@ function friendShelves(m) {
         if (!friendCovers.has(b.id)) {
           let r = null;
           try { r = await lookupCover(b.title, b.author || '', true); } catch { break; }
+          if (r === RETRY) continue;   // Apple is rate limiting: try again next time
           friendCovers.set(b.id, r ? r.coverURL : '');
         }
         const u = friendCovers.get(b.id);
