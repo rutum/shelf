@@ -42,6 +42,7 @@ function clean(d, id) {
     rating: num(d.rating, 0, 5),
     notes: String(d.notes || '').slice(0, 20000),
     recommendedBy: String(d.recommendedBy || '').slice(0, 100),
+    summary: String(d.summary || '').slice(0, 3000),
     tags: cleanTags(d.tags),
     shared: !!d.shared,
     coverURL: typeof d.coverURL === 'string' ? d.coverURL : null,

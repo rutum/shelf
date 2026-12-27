@@ -284,6 +284,12 @@ async function fillMissingCovers() {
 async function fetchCover(book) {
   const r = await lookupCover(book.title, book.author);
   if (r) store.updateBook(book.id, { coverURL: r.coverURL, pageCount: book.pageCount || r.pageCount });
+  return !!r;
+}
+
+/** Find cover button: says so when the catalogs have no cover, instead of doing nothing. */
+async function findCoverClicked(book) {
+  if (!(await fetchCover(book))) alert('No cover for this book in Apple Books or Open Library. Use "Choose a cover photo" to add one.');
 }
 
 function tagEditor(b) {
@@ -339,11 +345,31 @@ async function shareBook(b) {
 /** Book summary, looked up when the book is opened. Shown as plain text only. */
 function summaryBox(b) {
   coverFile(b);
-  const box = h('div', { class: 'note', style: 'margin:12px 16px;padding:12px 14px;background:var(--card);border-radius:12px;white-space:pre-line;line-height:1.5;font-size:15px;color:var(--text)' });
-  const cached = cachedSummary(b.id);
-  box.textContent = cached || 'Looking for a summary...';
-  if (!cached) lookupSummary(b.id, b.title, b.author).then(t => { box.textContent = t || 'No summary found for this book.'; }).catch(() => { box.textContent = 'No summary found for this book.'; });
-  return box;
+  const wrap = h('div');
+  const text = h('div', { class: 'note', style: 'margin:12px 16px 4px;padding:12px 14px;background:var(--card);border-radius:12px;white-space:pre-line;line-height:1.5;font-size:15px;color:var(--text)' });
+  const editBtn = h('button', { class: 'linkbtn', style: 'margin:0 16px 8px' }, 'Edit summary');
+  const show = () => {
+    const mine = (store.getBook(b.id) || b).summary;
+    if (mine) { text.textContent = mine; return; }
+    const cached = cachedSummary(b.id);
+    if (cached) { text.textContent = cached; return; }
+    text.textContent = 'Looking for a summary...';
+    lookupSummary(b.id, b.title, b.author).then(t => { text.textContent = t || 'No summary found for this book. Tap Edit summary to add your own.'; })
+      .catch(() => { text.textContent = 'No summary found for this book. Tap Edit summary to add your own.'; });
+  };
+  editBtn.onclick = () => {
+    const cur = (store.getBook(b.id) || b).summary || cachedSummary(b.id) || '';
+    const ta = h('textarea', { style: 'min-height:120px;margin:12px 16px 4px;width:calc(100% - 32px)', placeholder: 'Paste or write a summary' });
+    ta.value = cur;
+    const save = h('button', { class: 'btn', style: 'margin:0 16px 8px;width:calc(100% - 32px)', onclick: () => {
+      store.updateBook(b.id, { summary: ta.value.trim().slice(0, 3000) });
+      clear(wrap); wrap.append(text, editBtn); show();
+    } }, 'Save summary');
+    clear(wrap); wrap.append(ta, save);
+  };
+  wrap.append(text, editBtn);
+  show();
+  return wrap;
 }
 
 function openDetail(id) {
@@ -368,7 +394,7 @@ function openDetail(id) {
           field('Tags', tagEditor(b)),
           field('Notes (private, never shared)', h('textarea', { oninput: e => store.updateBook(id, { notes: e.target.value }) }, b.notes)),
           h('button', { class: 'btn', onclick: () => shareBook(b) }, 'Share'),
-          !b.coverURL ? h('button', { class: 'btn alt', onclick: async () => { await fetchCover(b); draw(); } }, 'Find cover') : null,
+          !b.coverURL ? h('button', { class: 'btn alt', onclick: async () => { await findCoverClicked(b); draw(); } }, 'Find cover') : null,
           coverLinkField(b.coverURL, v => { store.updateBook(id, { coverURL: v }); }),
           h('button', { class: 'btn danger', onclick: () => { if (confirm('Delete this book?')) { store.deleteBook(id); close(); } } }, 'Delete book')));
       const ta = body.querySelector('textarea'); if (ta) ta.value = b.notes;
@@ -392,7 +418,7 @@ function openWish(id) {
         field('Recommended by', h('input', { type: 'text', value: b.recommendedBy || '', onchange: e => store.updateBook(id, { recommendedBy: e.target.value.trim() }) })),
         field('Tags', tagEditor(b)),
         field('Note', h('textarea', { oninput: e => store.updateBook(id, { notes: e.target.value }) }, b.notes)),
-        !b.coverURL ? h('button', { class: 'btn alt', onclick: async () => { await fetchCover(b); close(); openWish(id); } }, 'Find cover') : null,
+        !b.coverURL ? h('button', { class: 'btn alt', onclick: async () => { await findCoverClicked(b); close(); openWish(id); } }, 'Find cover') : null,
         coverLinkField(b.coverURL, v => { store.updateBook(id, { coverURL: v }); }),
         h('button', { class: 'btn alt', onclick: () => shareBook(b) }, 'Share'),
         h('button', { class: 'btn', onclick: () => move('Want to Read') }, 'Move to Want to Read'),

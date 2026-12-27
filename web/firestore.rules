@@ -33,7 +33,8 @@ service cloud.firestore {
       match /library/{bookId} {
         allow read: if owner(uid);
         allow create, update: if owner(uid)
-          && request.resource.data.keys().hasOnly(['title', 'author', 'status', 'rating', 'notes', 'coverURL', 'pageCount', 'currentPage', 'dateAdded', 'dateFinished', 'updatedAt', 'deleted', 'tags', 'shared', 'recommendedBy'])
+          && request.resource.data.keys().hasOnly(['title', 'author', 'status', 'rating', 'notes', 'coverURL', 'pageCount', 'currentPage', 'dateAdded', 'dateFinished', 'updatedAt', 'deleted', 'tags', 'shared', 'recommendedBy', 'summary'])
+          && (!('summary' in request.resource.data) || (request.resource.data.summary is string && request.resource.data.summary.size() <= 3000))
           && (!('recommendedBy' in request.resource.data) || (request.resource.data.recommendedBy is string && request.resource.data.recommendedBy.size() <= 100))
           && (!('tags' in request.resource.data) || (request.resource.data.tags is list && request.resource.data.tags.size() <= 20))
           && (!('shared' in request.resource.data) || request.resource.data.shared is bool)
