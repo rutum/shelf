@@ -522,10 +522,19 @@ async function saveSharing(rerender = true) {
 
 /** A friend may already have a cover (for example one they added by hand) for a book that has none here. */
 function fillCoversFromFriends() {
-  const theirs = new Map();
-  for (const m of fam.members) for (const b of m.books) if (b.coverURL && safeCover(b.coverURL)) theirs.set(store.keyFor(b.title, b.author || ''), b);
+  // Match on the short title (before a colon or bracket) and the author's last name, so small differences
+  // between two people's copies (a subtitle, "Last, First", initials) still find the same book.
+  const short = t => String(t || '').toLowerCase().split(/[:(\[]/)[0].replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const last = a => { const w = String(a || '').toLowerCase().replace(/[^a-z, ]+/g, ' ').trim(); return w.includes(',') ? w.split(',')[0].trim().split(' ').pop() : w.split(/\s+/).pop() || ''; };
+  const byBoth = new Map(), byTitle = new Map();
+  for (const m of fam.members) for (const b of m.books) {
+    if (!b.coverURL || !safeCover(b.coverURL)) continue;
+    byBoth.set(short(b.title) + '|' + last(b.author), b);
+    byTitle.set(short(b.title), byTitle.has(short(b.title)) ? null : b);   // null when two different books share a title
+  }
   for (const b of store.getBooks()) {
-    const f = !b.coverURL && theirs.get(b.id);
+    if (b.coverURL) continue;
+    const f = byBoth.get(short(b.title) + '|' + last(b.author)) || byTitle.get(short(b.title));
     if (f) store.updateBook(b.id, { coverURL: f.coverURL, pageCount: b.pageCount || f.pageCount || 0 });
   }
 }
