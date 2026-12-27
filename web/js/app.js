@@ -267,24 +267,32 @@ function openAdd(opts = {}) {
 }
 
 let fillingCovers = false;
-/** Looks up covers one at a time for books that have none (for example after a restore). */
-async function fillMissingCovers() {
-  if (fillingCovers) return;
+/** Looks up covers for books that have none, four at a time. Returns { found, left } for the Settings button. */
+async function fillMissingCovers({ limit = 150, force = false, onProgress } = {}) {
+  if (fillingCovers) return null;
   fillingCovers = true;
+  let found = 0, done = 0, stop = false;
   try {
     // Books with no cover found are retried after a week, so a launch does not repeat every failed search.
     let tried = {};
     try { tried = JSON.parse(localStorage.getItem('shelf.coverTried')) || {}; } catch { /* start fresh */ }
     const week = 7 * 86400000;
-    const todo = store.getBooks().filter(b => !b.coverURL && Date.now() - (tried[b.id] || 0) > week).slice(0, 120);
-    for (const b of todo) {
-      let r;
-      try { r = await lookupCover(b.title, b.author, true); }
-      catch { break; }   // no connection to the catalogs: stop now and try again next time, without marking books as tried
-      if (r) store.updateBook(b.id, { coverURL: r.coverURL, pageCount: b.pageCount || r.pageCount });
-      else { tried[b.id] = Date.now(); localStorage.setItem('shelf.coverTried', JSON.stringify(tried)); }
-      await new Promise(res => setTimeout(res, 300));
-    }
+    const all = store.getBooks().filter(b => !b.coverURL && (force || Date.now() - (tried[b.id] || 0) > week));
+    const todo = all.slice(0, limit);
+    const worker = async () => {
+      while (!stop && todo.length) {
+        const b = todo.shift();
+        let r;
+        try { r = await lookupCover(b.title, b.author, true); }
+        catch { stop = true; break; }   // no connection to the catalogs: stop and retry next time, without marking books as tried
+        if (r) { store.updateBook(b.id, { coverURL: r.coverURL, pageCount: b.pageCount || r.pageCount }); found++; }
+        else { tried[b.id] = Date.now(); localStorage.setItem('shelf.coverTried', JSON.stringify(tried)); }
+        done++;
+        if (onProgress) onProgress(done, found, all.length);
+      }
+    };
+    await Promise.all([worker(), worker(), worker(), worker()]);
+    return { found, left: store.getBooks().filter(b => !b.coverURL).length, offline: stop };
   } finally { fillingCovers = false; }
 }
 
@@ -691,7 +699,15 @@ function renderSettings() {
         document.body.append(a); a.click(); a.remove(); say('Backup downloaded. Save it to iCloud Drive, Google Drive or Dropbox from the Files app.');
       } }, 'Back up library'),
       h('button', { class: 'btn alt', onclick: () => file.click() }, 'Restore from backup'), file,
-      h('button', { class: 'btn alt', onclick: () => csv.click() }, 'Import from Goodreads (CSV)'), csv),
+      h('button', { class: 'btn alt', onclick: () => csv.click() }, 'Import from Goodreads (CSV)'), csv,
+      h('button', { class: 'btn alt', onclick: async () => {
+        const n = store.getBooks().filter(b => !b.coverURL).length;
+        if (!n) return say('Every book already has a cover.');
+        say(`Finding covers for ${n} book${n === 1 ? '' : 's'}. Keep this page open...`);
+        const r = await fillMissingCovers({ limit: 100000, force: true, onProgress: (d, f, t) => say(`Checked ${d} of ${t} books, found ${f} covers. Keep this page open...`) });
+        if (!r) return say('Already looking for covers. Give it a minute.');
+        say(r.offline ? `Stopped: could not reach the book catalogs. Found ${r.found}. Try again on a good connection.` : `Done. Found ${r.found} covers. ${r.left} book${r.left === 1 ? '' : 's'} still without one: use Choose a cover photo on those.`);
+      } }, 'Find missing covers')),
     gdrive.enabled ? [h('h2', null, 'Google Drive'), h('div', { class: 'form' },
       h('button', { class: 'btn', onclick: async () => {
         try { say('Backing up...'); await gdrive.backup(store.exportJSON()); say('Backed up to Google Drive just now.'); } catch (err) { say('Drive backup failed: ' + err.message); }
