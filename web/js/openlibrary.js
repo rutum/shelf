@@ -111,11 +111,12 @@ async function coverByIsbn(title, author) {
   return null;
 }
 
-export async function lookupCover(title, author) {
+/** Finds a cover. With strict, a network failure throws (so callers can retry later) instead of looking like "no cover exists". */
+export async function lookupCover(title, author, strict = false) {
   const t = norm(title);
   const pick = rs => rs.find(r => r.coverURL && norm(r.title) === t) || rs.find(r => r.coverURL);
   let hit = null;
-  try { hit = pick(await searchBooks(`${title} ${author}`)); } catch { return null; }
+  try { hit = pick(await searchBooks(`${title} ${author}`)); } catch (e) { if (strict) throw e; return null; }
   if (!hit) { try { hit = pick(await searchBooks(title)); } catch { /* keep going */ } }   // the author's spelling may differ
   return hit || await coverByIsbn(title, author);
 }

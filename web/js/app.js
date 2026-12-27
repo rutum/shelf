@@ -276,9 +276,11 @@ async function fillMissingCovers() {
     let tried = {};
     try { tried = JSON.parse(localStorage.getItem('shelf.coverTried')) || {}; } catch { /* start fresh */ }
     const week = 7 * 86400000;
-    const todo = store.getBooks().filter(b => !b.coverURL && Date.now() - (tried[b.id] || 0) > week).slice(0, 60);
+    const todo = store.getBooks().filter(b => !b.coverURL && Date.now() - (tried[b.id] || 0) > week).slice(0, 120);
     for (const b of todo) {
-      const r = await lookupCover(b.title, b.author).catch(() => null);
+      let r;
+      try { r = await lookupCover(b.title, b.author, true); }
+      catch { break; }   // no connection to the catalogs: stop now and try again next time, without marking books as tried
       if (r) store.updateBook(b.id, { coverURL: r.coverURL, pageCount: b.pageCount || r.pageCount });
       else { tried[b.id] = Date.now(); localStorage.setItem('shelf.coverTried', JSON.stringify(tried)); }
       await new Promise(res => setTimeout(res, 300));
