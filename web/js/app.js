@@ -6,7 +6,7 @@ import * as gdrive from './gdrive.js';
 
 const root = document.getElementById('app');
 const tabsEl = document.getElementById('tabs');
-const APP_VERSION = 50;   // bumped with sw.js each release, shown in Settings so a stale copy is easy to spot
+const APP_VERSION = 51;   // bumped with sw.js each release, shown in Settings so a stale copy is easy to spot
 const TABS = [['library', 'Library', '📚'], ['friends', 'Friends', '👥'], ['stats', 'Stats', '📊'], ['settings', 'Settings', '⚙️']];
 const SHORT = { 'Reading': 'Reading', 'Want to Read': 'To Read', 'Finished': 'Finished', 'Wishlist': 'Wishlist' };
 
@@ -483,9 +483,16 @@ function renderStats() {
   const months = Array.from({ length: 12 }, (_, m) => thisYear.filter(b => dateOf(b).getMonth() === m).length);
   const max = Math.max(1, ...months);
   const tile = (v, l) => h('div', { class: 'tile' }, h('b', null, v), h('span', null, l));
+  const perYear = new Map();
+  fin.forEach(b => { const y = dateOf(b).getFullYear(); if (y) perYear.set(y, (perYear.get(y) || 0) + 1); });
+  const years = [...perYear.keys()].sort((a, b) => b - a);
+  const yMax = Math.max(1, ...perYear.values());
   add(h('h1', null, 'Stats'),
     h('div', { class: 'tiles' }, tile(thisYear.length, `Read in ${year}`), tile(fin.length, 'Read all time'),
       tile(fin.reduce((s, b) => s + (b.pageCount || 0), 0).toLocaleString(), 'Pages read'), tile(avg, 'Average rating')),
+    h('h2', null, 'Books read per year'),
+    h('div', { class: 'years' }, years.length ? years.map(y => h('div', { class: 'yrow' }, h('span', null, String(y)),
+      h('div', { class: 'ybar' }, h('i', { style: `width:${(100 * perYear.get(y)) / yMax}%` })), h('b', null, String(perYear.get(y))))) : h('p', { class: 'muted' }, 'No finished books yet.')),
     h('h2', null, `Books finished per month, ${year}`),
     h('div', { class: 'chart' }, months.map((n, m) => h('div', null, n || '', h('i', { style: `height:${(100 * n) / max}%` }),
       new Date(year, m).toLocaleString(undefined, { month: 'narrow' })))));
