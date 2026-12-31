@@ -25,7 +25,7 @@ service cloud.firestore {
           && request.resource.data.title is string && request.resource.data.title.size() <= 300
           && request.resource.data.author is string && request.resource.data.author.size() <= 200
           && request.resource.data.sharedWith is list && request.resource.data.sharedWith.size() <= 10
-          && request.resource.data.status in ['Reading', 'Want to Read', 'Finished'];
+          && request.resource.data.status in ['Reading', 'Want to Read', 'Finished', 'Abandoned'];
         allow delete: if owner(uid);
       }
 
@@ -41,7 +41,7 @@ service cloud.firestore {
           && request.resource.data.title is string && request.resource.data.title.size() <= 300
           && request.resource.data.author is string && request.resource.data.author.size() <= 200
           && request.resource.data.notes is string && request.resource.data.notes.size() <= 20000
-          && request.resource.data.status in ['Reading', 'Want to Read', 'Finished', 'Wishlist']
+          && request.resource.data.status in ['Reading', 'Want to Read', 'Finished', 'Abandoned', 'Wishlist']
           && request.resource.data.updatedAt is number
           && request.resource.data.deleted is bool;
         allow delete: if owner(uid);

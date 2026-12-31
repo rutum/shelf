@@ -2,7 +2,7 @@
 // author, so the same book gets the same id on every device), an updatedAt time, and a
 // "deleted" flag so deletions sync too. Newest change wins per book.
 const KEY = 'shelf.books.v1';
-export const STATUSES = ['Reading', 'Want to Read', 'Finished'];   // the three Library shelves
+export const STATUSES = ['Reading', 'Want to Read', 'Finished', 'Abandoned'];   // the Library shelves
 export const WISHLIST = 'Wishlist';                                  // saved for later, outside the shelves
 const VALID = [...STATUSES, WISHLIST];
 

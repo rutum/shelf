@@ -6,9 +6,9 @@ import * as gdrive from './gdrive.js';
 
 const root = document.getElementById('app');
 const tabsEl = document.getElementById('tabs');
-const APP_VERSION = 52;   // bumped with sw.js each release, shown in Settings so a stale copy is easy to spot
+const APP_VERSION = 53;   // bumped with sw.js each release, shown in Settings so a stale copy is easy to spot
 const TABS = [['library', 'Library', '📚'], ['friends', 'Friends', '👥'], ['stats', 'Stats', '📊'], ['settings', 'Settings', '⚙️']];
-const SHORT = { 'Reading': 'Reading', 'Want to Read': 'To Read', 'Finished': 'Finished', 'Wishlist': 'Wishlist' };
+const SHORT = { 'Reading': 'Reading', 'Want to Read': 'To Read', 'Finished': 'Finished', 'Abandoned': 'Abandoned', 'Wishlist': 'Wishlist' };
 
 // Appends to the page; flattens arrays and skips null/false so conditional sections never print as text.
 let target = root;
@@ -504,7 +504,8 @@ function renderStats() {
   const yMax = Math.max(1, ...perYear.values());
   add(h('h1', null, 'Stats'),
     h('div', { class: 'tiles' }, tile(thisYear.length, `Read in ${year}`), tile(fin.length, 'Read all time'),
-      tile(fin.reduce((s, b) => s + (b.pageCount || 0), 0).toLocaleString(), 'Pages read'), tile(avg, 'Average rating')),
+      tile(fin.reduce((s, b) => s + (b.pageCount || 0), 0).toLocaleString(), 'Pages read'), tile(avg, 'Average rating'),
+      tile(store.getBooks().filter(b => b.status === 'Abandoned').length, 'Abandoned'), tile(store.getBooks().filter(b => b.status === 'Reading').length, 'Reading now')),
     h('h2', null, 'Books read per year'),
     h('div', { class: 'years' }, years.length ? years.map(y => h('button', { class: 'yrow', onclick: () => openYear(y, dateOf) }, h('span', null, String(y)),
       h('div', { class: 'ybar' }, h('i', { style: `width:${(100 * perYear.get(y)) / yMax}%` })), h('b', null, String(perYear.get(y))))) : h('p', { class: 'muted' }, 'No finished books yet.')),
@@ -654,7 +655,7 @@ function friendShelves(m) {
         draw();
       } }, h('option', { value: '' }, 'Add to my list...'),
         h('option', { value: store.WISHLIST }, 'Wishlist'), h('option', { value: 'Want to Read' }, 'To Read'),
-        h('option', { value: 'Reading' }, 'Reading'), h('option', { value: 'Finished' }, 'Finished'));
+        h('option', { value: 'Reading' }, 'Reading'), h('option', { value: 'Finished' }, 'Finished'), h('option', { value: 'Abandoned' }, 'Abandoned'));
       return h('div', { class: 'row' }, coverEl(b),
         h('div', { class: 'grow' }, h('div', null, b.title), h('div', { class: 'note', style: 'margin:0' }, b.author),
           friendShelf === 'Finished' && b.rating ? h('div', { class: 'star' }, stars(Math.min(5, b.rating))) : null,
@@ -665,7 +666,7 @@ function friendShelves(m) {
               if (v === '__remove') store.deleteBook(mine.id); else store.setStatus(mine.id, v);
               draw();
             } },
-              [[store.WISHLIST, 'Wishlist'], ['Want to Read', 'To Read'], ['Reading', 'Reading'], ['Finished', 'Finished']]
+              [[store.WISHLIST, 'Wishlist'], ['Want to Read', 'To Read'], ['Reading', 'Reading'], ['Finished', 'Finished'], ['Abandoned', 'Abandoned']]
                 .map(([v, l]) => h('option', { value: v, selected: v === mine.status }, l)),
               h('option', { value: '__remove' }, 'Remove from my list'))) : add));
     })));
@@ -745,7 +746,7 @@ function sharingSection() {
         const v = email.value.trim().toLowerCase();
         if (/^\S+@\S+\.\S+$/.test(v) && !p.sharedWith.includes(v) && p.sharedWith.length < 10) { p.sharedWith.push(v); email.value = ''; drawChips(); saveSharing(false); }
       } }, 'Add'))), chips,
-    h('div', { class: 'note' }, 'They see the title, author, cover and rating of books on your Reading, To Read and Finished shelves, and can add any of them to their own list. Your wishlist, tags and notes stay private. To see each other\'s shelves, you each add the other\'s email, and each of you signs in with that email address.'),
+    h('div', { class: 'note' }, 'They see the title, author, cover and rating of books on your Reading, To Read, Finished and Abandoned shelves, and can add any of them to their own list. Your wishlist, tags and notes stay private. To see each other\'s shelves, you each add the other\'s email, and each of you signs in with that email address.'),
     fam.msg ? h('div', { class: 'msg' }, fam.msg) : null,
   ];
   return mine;
