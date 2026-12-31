@@ -6,7 +6,7 @@ import * as gdrive from './gdrive.js';
 
 const root = document.getElementById('app');
 const tabsEl = document.getElementById('tabs');
-const APP_VERSION = 51;   // bumped with sw.js each release, shown in Settings so a stale copy is easy to spot
+const APP_VERSION = 52;   // bumped with sw.js each release, shown in Settings so a stale copy is easy to spot
 const TABS = [['library', 'Library', '📚'], ['friends', 'Friends', '👥'], ['stats', 'Stats', '📊'], ['settings', 'Settings', '⚙️']];
 const SHORT = { 'Reading': 'Reading', 'Want to Read': 'To Read', 'Finished': 'Finished', 'Wishlist': 'Wishlist' };
 
@@ -473,6 +473,21 @@ function openWish(id) {
 
 /* ---------- Stats ---------- */
 
+function openYear(year, dateOf) {
+  sheet(`Books read in ${year}`, (body) => {
+    const draw = () => {
+      clear(body);
+      const list = store.getBooks().filter(b => b.status === 'Finished' && dateOf(b).getFullYear() === year)
+        .sort((a, b) => String(a.dateFinished || '').localeCompare(String(b.dateFinished || '')) || a.title.localeCompare(b.title));
+      body.append(h('p', { class: 'note', style: 'margin:0 0 8px' }, `${list.length} books. Change a date if it is wrong: the book moves to the right year.`),
+        ...list.map(b => h('div', { class: 'yb' },
+          h('button', { class: 'ybt', onclick: () => openDetail(b.id) }, h('b', null, b.title), h('span', null, b.author)),
+          h('input', { type: 'date', value: b.dateFinished || '', onchange: e => { store.updateBook(b.id, { dateFinished: e.target.value || null }); draw(); } }))));
+    };
+    draw();
+  });
+}
+
 function renderStats() {
   const year = new Date().getFullYear();
   const fin = store.getBooks().filter(b => b.status === 'Finished');
@@ -491,7 +506,7 @@ function renderStats() {
     h('div', { class: 'tiles' }, tile(thisYear.length, `Read in ${year}`), tile(fin.length, 'Read all time'),
       tile(fin.reduce((s, b) => s + (b.pageCount || 0), 0).toLocaleString(), 'Pages read'), tile(avg, 'Average rating')),
     h('h2', null, 'Books read per year'),
-    h('div', { class: 'years' }, years.length ? years.map(y => h('div', { class: 'yrow' }, h('span', null, String(y)),
+    h('div', { class: 'years' }, years.length ? years.map(y => h('button', { class: 'yrow', onclick: () => openYear(y, dateOf) }, h('span', null, String(y)),
       h('div', { class: 'ybar' }, h('i', { style: `width:${(100 * perYear.get(y)) / yMax}%` })), h('b', null, String(perYear.get(y))))) : h('p', { class: 'muted' }, 'No finished books yet.')),
     h('h2', null, `Books finished per month, ${year}`),
     h('div', { class: 'chart' }, months.map((n, m) => h('div', null, n || '', h('i', { style: `height:${(100 * n) / max}%` }),

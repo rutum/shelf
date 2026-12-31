@@ -78,3 +78,11 @@ textarea { min-height:110px; }
 .yrow b { text-align: right; }
 .ybar { background: rgba(127,127,127,.15); border-radius: 6px; height: 14px; overflow: hidden; }
 .ybar i { display: block; height: 100%; background: var(--accent, #3b82f6); border-radius: 6px; }
+
+button.yrow { background: none; border: 0; padding: 4px 0; width: 100%; color: inherit; font: inherit; cursor: pointer; text-align: left; }
+button.yrow span { color: var(--accent); font-weight: 600; text-decoration: underline; }
+.yb { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid var(--line); }
+.ybt { flex: 1; min-width: 0; background: none; border: 0; padding: 0; color: inherit; font: inherit; text-align: left; display: grid; }
+.ybt b { font-size: 14px; }
+.ybt span { font-size: 12px; color: var(--muted); }
+.yb input[type=date] { width: auto; flex: none; font-size: 14px; }
