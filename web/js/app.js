@@ -6,7 +6,7 @@ import * as gdrive from './gdrive.js';
 
 const root = document.getElementById('app');
 const tabsEl = document.getElementById('tabs');
-const APP_VERSION = 55;   // bumped with sw.js each release, shown in Settings so a stale copy is easy to spot
+const APP_VERSION = 56;   // bumped with sw.js each release, shown in Settings so a stale copy is easy to spot
 const TABS = [['library', 'Library', '📚'], ['friends', 'Friends', '👥'], ['stats', 'Stats', '📊'], ['settings', 'Settings', '⚙️']];
 const SHORT = { 'Reading': 'Reading', 'Want to Read': 'To Read', 'Finished': 'Finished', 'Abandoned': 'Abandoned', 'Wishlist': 'Wishlist' };
 
@@ -200,7 +200,7 @@ function openAdd(opts = {}) {
   sheet(wish ? 'Add to Wishlist' : 'Add Book', (body, close) => {
     const recBy = h('input', { type: 'text', placeholder: 'A friend, a podcast, a shelf in a shop...' });
     const wishNote = h('textarea', { placeholder: 'Why you want it (optional)', style: 'min-height:70px' });
-    const d = { title: '', author: '', pageCount: '', coverURL: null, status: wish ? store.WISHLIST : shelf, rating: 0, dateFinished: new Date().toISOString().slice(0, 10) };
+    const d = { title: '', author: '', pageCount: '', coverURL: null, status: wish ? store.WISHLIST : shelf, rating: 0, dateFinished: store.localDay() };
     const results = h('div', { class: 'list', style: 'display:none' });
     const q = h('input', { type: 'search', placeholder: 'Search by title or author' });
     const title = h('input', { type: 'text', placeholder: 'Title' });
@@ -482,7 +482,7 @@ function openPeriod(title, inPeriod, byMonth) {
       body.append(h('p', { class: 'note', style: 'margin:0 0 8px' }, `${list.length} ${list.length === 1 ? 'book' : 'books'}. Change a date if it is wrong: the book moves to the right ${byMonth ? 'year and month' : 'year'}.`));
       let last = -1;
       for (const b of list) {
-        const m = new Date(b.dateFinished || b.dateAdded).getMonth();
+        const m = store.parseDay(b.dateFinished || b.dateAdded).getMonth();
         if (byMonth && m !== last) { last = m; body.append(h('h2', { style: 'margin:14px 0 4px' }, new Date(2000, m).toLocaleString(undefined, { month: 'long' }))); }
         body.append(h('div', { class: 'yb' },
           h('button', { class: 'ybt', onclick: () => openDetail(b.id) }, h('b', null, b.title), h('span', null, b.author)),
@@ -499,7 +499,7 @@ const openMonth = (year, m, dateOf) => openPeriod(`Books read in ${new Date(year
 function renderStats() {
   const year = new Date().getFullYear();
   const fin = store.getBooks().filter(b => b.status === 'Finished');
-  const dateOf = b => new Date(b.dateFinished || b.dateAdded);
+  const dateOf = b => store.parseDay(b.dateFinished || b.dateAdded);
   const thisYear = fin.filter(b => dateOf(b).getFullYear() === year);
   const rated = fin.filter(b => b.rating > 0);
   const avg = rated.length ? (rated.reduce((s, b) => s + b.rating, 0) / rated.length).toFixed(1) : '-';
@@ -659,7 +659,7 @@ function friendShelves(m) {
         const status = e.target.value;
         if (!status) return;
         store.addBook({ title: b.title, author: b.author || '', status, pageCount: b.pageCount || 0, coverURL: b.coverURL || null, tags: [],
-          recommendedBy: status === store.WISHLIST ? m.name : '', rating: 0, dateFinished: status === 'Finished' ? new Date().toISOString().slice(0, 10) : null });
+          recommendedBy: status === store.WISHLIST ? m.name : '', rating: 0, dateFinished: status === 'Finished' ? store.localDay() : null });
         draw();
       } }, h('option', { value: '' }, 'Add to my list...'),
         h('option', { value: store.WISHLIST }, 'Wishlist'), h('option', { value: 'Want to Read' }, 'To Read'),
@@ -779,7 +779,7 @@ function renderSettings() {
     h('h2', null, 'Backup'),
     h('div', { class: 'form' },
       h('button', { class: 'btn', onclick: () => {
-        const a = h('a', { href: URL.createObjectURL(new Blob([store.exportJSON()], { type: 'application/json' })), download: `Shelf-Backup-${new Date().toISOString().slice(0, 10)}.json` });
+        const a = h('a', { href: URL.createObjectURL(new Blob([store.exportJSON()], { type: 'application/json' })), download: `Shelf-Backup-${store.localDay()}.json` });
         document.body.append(a); a.click(); a.remove(); say('Backup downloaded. Save it to iCloud Drive, Google Drive or Dropbox from the Files app.');
       } }, 'Back up library'),
       h('button', { class: 'btn alt', onclick: () => file.click() }, 'Restore from backup'), file,

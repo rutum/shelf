@@ -30,7 +30,12 @@ const cleanTags = t => {
   return out;
 };
 
-const today = () => new Date().toISOString().slice(0, 10);
+// Dates are kept as the calendar day on the user's own clock (YYYY-MM-DD), not the UTC day.
+const two = n => String(n).padStart(2, '0');
+export const localDay = (d = new Date()) => `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+/** Reads a saved day as that calendar day locally (new Date('2026-12-31') would be UTC midnight, a day off in the Americas). */
+export const parseDay = s => /^\d{4}-\d{2}-\d{2}$/.test(String(s)) ? new Date(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10)) : new Date(s);
+const today = () => localDay();
 const num = (v, lo, hi) => Math.min(hi, Math.max(lo, Number(v) || 0));
 
 function clean(d, id) {
